@@ -95,6 +95,7 @@ class _GameScreenState extends State<GameScreen>
   void initState() {
     super.initState();
     _audio = GameAudio();
+    _audio.init();
     _ticker = createTicker(_onTick);
     _resetGame();
     _ticker.start();
