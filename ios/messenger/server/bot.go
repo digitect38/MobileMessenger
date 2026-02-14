@@ -126,10 +126,24 @@ func (b *Bot) mediaToDataURI(mediaURL string) string {
 	return fmt.Sprintf("data:%s;base64,%s", mime, base64.StdEncoding.EncodeToString(data))
 }
 
+func (b *Bot) sendTyping(roomID string) {
+	outMsg := WSMessage{
+		Type:      "typing",
+		RoomID:    roomID,
+		UserID:    b.userID,
+		Username:  "ChatGPT",
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+	b.server.deliverToRoomViaHub(roomID, outMsg)
+}
+
 func (b *Bot) HandleMessage(roomID, senderID, content, mediaURL string) {
 	if senderID == b.userID {
 		return
 	}
+
+	// Show typing indicator
+	b.sendTyping(roomID)
 
 	// Fetch recent messages for conversation context
 	messages, err := b.server.db.GetMessages(roomID, 10, 0)
@@ -228,6 +242,9 @@ func (b *Bot) handleImageGeneration(roomID, reply string) {
 	}
 
 	log.Printf("Bot: generating image with prompt: %s", imagePrompt)
+
+	// Send typing again since image generation takes a while
+	b.sendTyping(roomID)
 
 	// Call OpenAI image generation API
 	imgData, err := b.generateImage(imagePrompt)

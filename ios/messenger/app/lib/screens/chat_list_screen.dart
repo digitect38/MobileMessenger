@@ -1,0 +1,127 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/auth_provider.dart';
+import '../providers/chat_provider.dart';
+import '../services/websocket_service.dart';
+import '../providers/presence_provider.dart';
+import '../widgets/user_avatar.dart';
+
+class ChatListScreen extends StatefulWidget {
+  const ChatListScreen({super.key});
+
+  @override
+  State<ChatListScreen> createState() => _ChatListScreenState();
+}
+
+class _ChatListScreenState extends State<ChatListScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _initialize();
+  }
+
+  void _initialize() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final auth = context.read<AuthProvider>();
+      final chat = context.read<ChatProvider>();
+      final presence = context.read<PresenceProvider>();
+      final ws = context.read<WebSocketService>();
+
+      if (auth.token != null) {
+        ws.connect(auth.token!);
+        chat.startListening();
+        presence.startListening();
+        chat.loadRooms();
+      }
+    });
+  }
+
+  void _navigateToNewChat() async {
+    final result = await Navigator.of(context).pushNamed('/new-chat');
+    if (result == true) {
+      context.read<ChatProvider>().loadRooms();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Messages'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.group_add),
+            onPressed: () => Navigator.of(context).pushNamed('/create-group'),
+          ),
+          IconButton(
+            icon: const Icon(Icons.person),
+            onPressed: () => Navigator.of(context).pushNamed('/profile'),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _navigateToNewChat,
+        child: const Icon(Icons.chat),
+      ),
+      body: Consumer<ChatProvider>(
+        builder: (context, chat, _) {
+          if (chat.isLoading && chat.rooms.isEmpty) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          if (chat.rooms.isEmpty) {
+            return const Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.chat_bubble_outline, size: 64, color: Colors.grey),
+                  SizedBox(height: 16),
+                  Text('No conversations yet',
+                      style: TextStyle(color: Colors.grey, fontSize: 16)),
+                  SizedBox(height: 8),
+                  Text('Tap + to start a new chat',
+                      style: TextStyle(color: Colors.grey)),
+                ],
+              ),
+            );
+          }
+
+          return RefreshIndicator(
+            onRefresh: chat.loadRooms,
+            child: ListView.builder(
+              itemCount: chat.rooms.length,
+              itemBuilder: (context, index) {
+                final room = chat.rooms[index];
+                // For 1-on-1, show other user's name
+                String subtitle = room.isGroup
+                    ? '${room.members.length} members'
+                    : 'Tap to chat';
+
+                return ListTile(
+                  leading: UserAvatar(
+                    userId: room.id,
+                    displayName: room.name,
+                  ),
+                  title: Text(
+                    room.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(subtitle),
+                  onTap: () {
+                    Navigator.of(context).pushNamed(
+                      '/chat',
+                      arguments: {
+                        'roomId': room.id,
+                        'roomName': room.name,
+                      },
+                    );
+                  },
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
