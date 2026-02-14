@@ -5,10 +5,24 @@ import 'package:intl/intl.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:video_player/video_player.dart';
+import 'package:chewie/chewie.dart';
 import '../config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/presence_provider.dart';
+
+const _videoExtensions = ['.mp4', '.mov', '.m4v', '.avi', '.webm', '.mkv'];
+
+bool _isVideo(String url) {
+  final lower = url.toLowerCase();
+  return _videoExtensions.any((ext) => lower.contains(ext));
+}
+
+String _fullUrl(String url) {
+  if (url.startsWith('http')) return url;
+  return '${AppConfig.baseUrl}$url';
+}
 
 class ChatScreen extends StatefulWidget {
   final String roomId;
@@ -67,6 +81,53 @@ class _ChatScreenState extends State<ChatScreen> {
         );
       }
     }
+  }
+
+  Future<void> _pickAndSendVideo() async {
+    final picker = ImagePicker();
+    final picked = await picker.pickVideo(source: ImageSource.gallery);
+    if (picked == null) return;
+
+    try {
+      final chatProvider = context.read<ChatProvider>();
+      final mediaUrl = await chatProvider.apiService.uploadFile(picked.path);
+      chatProvider.sendMessage(widget.roomId, '', mediaUrl: mediaUrl);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to send video: $e')),
+        );
+      }
+    }
+  }
+
+  void _showAttachMenu() {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo),
+              title: const Text('Photo'),
+              onTap: () {
+                Navigator.pop(context);
+                _pickAndSendImage();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.videocam),
+              title: const Text('Video'),
+              onTap: () {
+                Navigator.pop(context);
+                _pickAndSendVideo();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _onTyping() {
@@ -161,8 +222,8 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Row(
           children: [
             IconButton(
-              icon: const Icon(Icons.photo, color: Colors.grey),
-              onPressed: _pickAndSendImage,
+              icon: const Icon(Icons.attach_file, color: Colors.grey),
+              onPressed: _showAttachMenu,
             ),
             Expanded(
               child: TextField(
@@ -182,7 +243,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             const SizedBox(width: 8),
             IconButton(
-              icon: const Icon(Icons.send, color: Colors.blue),
+              icon: const Icon(Icons.send, color: Color(0xFFBA68C8)),
               onPressed: _sendMessage,
             ),
           ],
@@ -245,8 +306,20 @@ class _MessageBubble extends StatelessWidget {
     );
   }
 
+  static void _showVideoPlayer(BuildContext context, String videoUrl) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => _FullScreenVideoPlayer(videoUrl: videoUrl),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final hasMedia = mediaUrl.isNotEmpty;
+    final isVideoMedia = hasMedia && _isVideo(mediaUrl);
+    final fullMediaUrl = hasMedia ? _fullUrl(mediaUrl) : '';
+
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -255,7 +328,7 @@ class _MessageBubble extends StatelessWidget {
         constraints:
             BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
         decoration: BoxDecoration(
-          color: isMe ? Colors.blue : Colors.grey[200],
+          color: isMe ? const Color(0xFFBA68C8) : const Color(0xFFF3E5F5),
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(16),
             topRight: const Radius.circular(16),
@@ -279,22 +352,23 @@ class _MessageBubble extends StatelessWidget {
                   ),
                 ),
               ),
-            if (mediaUrl.isNotEmpty)
+            if (hasMedia && isVideoMedia)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: _VideoThumbnail(
+                  videoUrl: fullMediaUrl,
+                  onTap: () => _showVideoPlayer(context, fullMediaUrl),
+                ),
+              ),
+            if (hasMedia && !isVideoMedia)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: GestureDetector(
-                  onTap: () => _showImageViewer(
-                    context,
-                    mediaUrl.startsWith('http')
-                        ? mediaUrl
-                        : '${AppConfig.baseUrl}$mediaUrl',
-                  ),
+                  onTap: () => _showImageViewer(context, fullMediaUrl),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: CachedNetworkImage(
-                      imageUrl: mediaUrl.startsWith('http')
-                          ? mediaUrl
-                          : '${AppConfig.baseUrl}$mediaUrl',
+                      imageUrl: fullMediaUrl,
                       placeholder: (context, url) => const SizedBox(
                         height: 150,
                         child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
@@ -323,6 +397,130 @@ class _MessageBubble extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _VideoThumbnail extends StatefulWidget {
+  final String videoUrl;
+  final VoidCallback onTap;
+
+  const _VideoThumbnail({required this.videoUrl, required this.onTap});
+
+  @override
+  State<_VideoThumbnail> createState() => _VideoThumbnailState();
+}
+
+class _VideoThumbnailState extends State<_VideoThumbnail> {
+  VideoPlayerController? _controller;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl))
+      ..initialize().then((_) {
+        if (mounted) setState(() => _initialized = true);
+      });
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: widget.onTap,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          height: 180,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (_initialized && _controller != null)
+                AspectRatio(
+                  aspectRatio: _controller!.value.aspectRatio,
+                  child: VideoPlayer(_controller!),
+                )
+              else
+                Container(
+                  color: Colors.black26,
+                  child: const Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: const BoxDecoration(
+                  color: Colors.black54,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.play_arrow, color: Colors.white, size: 32),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FullScreenVideoPlayer extends StatefulWidget {
+  final String videoUrl;
+
+  const _FullScreenVideoPlayer({required this.videoUrl});
+
+  @override
+  State<_FullScreenVideoPlayer> createState() => _FullScreenVideoPlayerState();
+}
+
+class _FullScreenVideoPlayerState extends State<_FullScreenVideoPlayer> {
+  late VideoPlayerController _videoController;
+  ChewieController? _chewieController;
+
+  @override
+  void initState() {
+    super.initState();
+    _videoController = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl))
+      ..initialize().then((_) {
+        if (mounted) {
+          setState(() {
+            _chewieController = ChewieController(
+              videoPlayerController: _videoController,
+              autoPlay: true,
+              looping: false,
+            );
+          });
+        }
+      });
+  }
+
+  @override
+  void dispose() {
+    _chewieController?.dispose();
+    _videoController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        iconTheme: const IconThemeData(color: Colors.white),
+      ),
+      extendBodyBehindAppBar: true,
+      body: Center(
+        child: _chewieController != null
+            ? Chewie(controller: _chewieController!)
+            : const CircularProgressIndicator(color: Colors.white),
       ),
     );
   }

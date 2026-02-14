@@ -126,15 +126,36 @@ func (b *Bot) mediaToDataURI(mediaURL string) string {
 	return fmt.Sprintf("data:%s;base64,%s", mime, base64.StdEncoding.EncodeToString(data))
 }
 
-func (b *Bot) sendTyping(roomID string) {
-	outMsg := WSMessage{
-		Type:      "typing",
-		RoomID:    roomID,
-		UserID:    b.userID,
-		Username:  "ChatGPT",
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
+// startTyping sends typing indicators every 3 seconds until the returned stop function is called
+func (b *Bot) startTyping(roomID string) func() {
+	send := func() {
+		outMsg := WSMessage{
+			Type:      "typing",
+			RoomID:    roomID,
+			UserID:    b.userID,
+			Username:  "ChatGPT",
+			Timestamp: time.Now().UTC().Format(time.RFC3339),
+		}
+		b.server.deliverToRoomViaHub(roomID, outMsg)
 	}
-	b.server.deliverToRoomViaHub(roomID, outMsg)
+
+	send() // send immediately
+	ticker := time.NewTicker(3 * time.Second)
+	done := make(chan struct{})
+
+	go func() {
+		for {
+			select {
+			case <-ticker.C:
+				send()
+			case <-done:
+				ticker.Stop()
+				return
+			}
+		}
+	}()
+
+	return func() { close(done) }
 }
 
 func (b *Bot) HandleMessage(roomID, senderID, content, mediaURL string) {
@@ -142,8 +163,9 @@ func (b *Bot) HandleMessage(roomID, senderID, content, mediaURL string) {
 		return
 	}
 
-	// Show typing indicator
-	b.sendTyping(roomID)
+	// Show typing indicator continuously until we're done
+	stopTyping := b.startTyping(roomID)
+	defer stopTyping()
 
 	// Fetch recent messages for conversation context
 	messages, err := b.server.db.GetMessages(roomID, 10, 0)
@@ -242,9 +264,6 @@ func (b *Bot) handleImageGeneration(roomID, reply string) {
 	}
 
 	log.Printf("Bot: generating image with prompt: %s", imagePrompt)
-
-	// Send typing again since image generation takes a while
-	b.sendTyping(roomID)
 
 	// Call OpenAI image generation API
 	imgData, err := b.generateImage(imagePrompt)
