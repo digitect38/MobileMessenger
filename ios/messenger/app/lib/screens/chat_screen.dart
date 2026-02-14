@@ -14,6 +14,8 @@ import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/presence_provider.dart';
 import '../providers/settings_provider.dart';
+import '../utils/artifact_extractor.dart';
+import 'artifact_preview_screen.dart';
 
 const _videoExtensions = ['.mp4', '.mov', '.m4v', '.avi', '.webm', '.mkv'];
 
@@ -400,6 +402,36 @@ class _MessageBubble extends StatelessWidget {
                   ),
                 ),
               ),
+            if (content.isNotEmpty &&
+                ArtifactExtractor.hasMultiBlockArtifact(content))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      final html =
+                          ArtifactExtractor.buildHtmlDocument(content);
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ArtifactPreviewScreen(
+                            htmlContent: html,
+                            title: 'Artifact Preview',
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.web, size: 18),
+                    label: const Text('Run Artifact'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.greenAccent,
+                      side: BorderSide(
+                          color: Colors.green.withValues(alpha: 0.5)),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                    ),
+                  ),
+                ),
+              ),
             if (content.isNotEmpty)
               GptMarkdown(
                 content,
@@ -409,18 +441,94 @@ class _MessageBubble extends StatelessWidget {
                 ),
                 useDollarSignsForLatex: true,
                 codeBuilder: (context, name, code, closed) {
-                  return ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: HighlightView(
-                      code,
-                      language: name.isNotEmpty ? name : 'plaintext',
-                      theme: atomOneDarkTheme,
-                      padding: const EdgeInsets.all(12),
-                      textStyle: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 13,
+                  final isHtml = name.toLowerCase() == 'html' && closed;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E1E1E),
+                          borderRadius: BorderRadius.only(
+                            topLeft: const Radius.circular(8),
+                            topRight: const Radius.circular(8),
+                            bottomLeft: Radius.circular(isHtml ? 0 : 8),
+                            bottomRight: Radius.circular(isHtml ? 0 : 8),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              name.isNotEmpty ? name : 'code',
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                                fontFamily: 'monospace',
+                              ),
+                            ),
+                            if (isHtml)
+                              GestureDetector(
+                                onTap: () {
+                                  final html =
+                                      ArtifactExtractor.wrapInHtmlDocument(
+                                          body: code);
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => ArtifactPreviewScreen(
+                                        htmlContent: html,
+                                        title: 'HTML Preview',
+                                      ),
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.green.withValues(alpha: 0.2),
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(
+                                        color: Colors.green
+                                            .withValues(alpha: 0.5)),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.play_arrow,
+                                          color: Colors.greenAccent, size: 16),
+                                      SizedBox(width: 4),
+                                      Text('Run',
+                                          style: TextStyle(
+                                              color: Colors.greenAccent,
+                                              fontSize: 12)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
+                      ClipRRect(
+                        borderRadius: BorderRadius.only(
+                          topLeft: Radius.circular(isHtml ? 0 : 8),
+                          topRight: Radius.circular(isHtml ? 0 : 8),
+                          bottomLeft: const Radius.circular(8),
+                          bottomRight: const Radius.circular(8),
+                        ),
+                        child: HighlightView(
+                          code,
+                          language: name.isNotEmpty ? name : 'plaintext',
+                          theme: atomOneDarkTheme,
+                          padding: const EdgeInsets.all(12),
+                          textStyle: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),
