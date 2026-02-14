@@ -1,0 +1,237 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:intl/intl.dart';
+import 'package:gpt_markdown/gpt_markdown.dart';
+import '../providers/auth_provider.dart';
+import '../providers/chat_provider.dart';
+import '../providers/presence_provider.dart';
+
+class ChatScreen extends StatefulWidget {
+  final String roomId;
+  final String roomName;
+
+  const ChatScreen({
+    super.key,
+    required this.roomId,
+    required this.roomName,
+  });
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  final _messageController = TextEditingController();
+  final _scrollController = ScrollController();
+  Timer? _typingTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    context.read<ChatProvider>().loadMessages(widget.roomId);
+  }
+
+  @override
+  void dispose() {
+    _messageController.dispose();
+    _scrollController.dispose();
+    _typingTimer?.cancel();
+    super.dispose();
+  }
+
+  void _sendMessage() {
+    final content = _messageController.text.trim();
+    if (content.isEmpty) return;
+
+    context.read<ChatProvider>().sendMessage(widget.roomId, content);
+    _messageController.clear();
+  }
+
+  void _onTyping() {
+    _typingTimer?.cancel();
+    _typingTimer = Timer(const Duration(milliseconds: 500), () {
+      context.read<ChatProvider>().sendTyping(widget.roomId);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentUserId = context.read<AuthProvider>().currentUser?.id ?? '';
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.roomName),
+            Consumer<PresenceProvider>(
+              builder: (context, presence, _) {
+                final typing = presence.getTypingUsers(widget.roomId);
+                final filtered =
+                    typing.where((id) => id != currentUserId).toList();
+                if (filtered.isEmpty) return const SizedBox.shrink();
+                return Text(
+                  'typing...',
+                  style: TextStyle(
+                      fontSize: 12, color: Colors.white.withValues(alpha: 0.7)),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: Consumer<ChatProvider>(
+              builder: (context, chat, _) {
+                final messages = chat.getMessages(widget.roomId);
+
+                if (messages.isEmpty) {
+                  return const Center(
+                    child: Text('No messages yet. Say hello!',
+                        style: TextStyle(color: Colors.grey)),
+                  );
+                }
+
+                return ListView.builder(
+                  controller: _scrollController,
+                  reverse: true,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 8),
+                  itemCount: messages.length,
+                  itemBuilder: (context, index) {
+                    final msg = messages[index];
+                    final isMe = msg.senderId == currentUserId;
+
+                    return _MessageBubble(
+                      content: msg.content,
+                      senderName: msg.senderName,
+                      time: DateFormat.Hm().format(msg.createdAt.toLocal()),
+                      isMe: isMe,
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          _buildInputBar(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInputBar() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 4,
+            offset: const Offset(0, -1),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _messageController,
+                decoration: const InputDecoration(
+                  hintText: 'Type a message...',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(24)),
+                  ),
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                ),
+                textInputAction: TextInputAction.send,
+                onChanged: (_) => _onTyping(),
+                onSubmitted: (_) => _sendMessage(),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton(
+              icon: const Icon(Icons.send, color: Colors.blue),
+              onPressed: _sendMessage,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageBubble extends StatelessWidget {
+  final String content;
+  final String senderName;
+  final String time;
+  final bool isMe;
+
+  const _MessageBubble({
+    required this.content,
+    required this.senderName,
+    required this.time,
+    required this.isMe,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        constraints:
+            BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
+        decoration: BoxDecoration(
+          color: isMe ? Colors.blue : Colors.grey[200],
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(16),
+            topRight: const Radius.circular(16),
+            bottomLeft: Radius.circular(isMe ? 16 : 4),
+            bottomRight: Radius.circular(isMe ? 4 : 16),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment:
+              isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            if (!isMe && senderName.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(
+                  senderName,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: isMe ? Colors.white70 : Colors.black54,
+                  ),
+                ),
+              ),
+            GptMarkdown(
+              content,
+              style: TextStyle(
+                color: isMe ? Colors.white : Colors.black87,
+                fontSize: 15,
+              ),
+              useDollarSignsForLatex: true,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              time,
+              style: TextStyle(
+                fontSize: 10,
+                color: isMe ? Colors.white60 : Colors.black45,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

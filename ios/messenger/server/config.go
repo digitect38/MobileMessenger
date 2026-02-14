@@ -22,7 +22,7 @@ func LoadConfig() *Config {
 		DBPath:      getEnv("DB_PATH", "messenger.db"),
 		MediaDir:    getEnv("MEDIA_DIR", "uploads"),
 		OpenAIKey:   getEnv("OPENAI_API_KEY", ""),
-		OpenAIModel: getEnv("OPENAI_MODEL", "gpt-4o"),
+		OpenAIModel: getEnv("OPENAI_MODEL", "gpt-5.2"),
 	}
 }
 
