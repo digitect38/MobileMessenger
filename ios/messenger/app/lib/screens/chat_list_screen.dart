@@ -54,6 +54,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
             onPressed: () => Navigator.of(context).pushNamed('/create-group'),
           ),
           IconButton(
+            icon: const Icon(Icons.settings),
+            onPressed: () => Navigator.of(context).pushNamed('/settings'),
+          ),
+          IconButton(
             icon: const Icon(Icons.person),
             onPressed: () => Navigator.of(context).pushNamed('/profile'),
           ),

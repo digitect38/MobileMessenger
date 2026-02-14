@@ -6,19 +6,26 @@ import 'services/websocket_service.dart';
 import 'providers/auth_provider.dart';
 import 'providers/chat_provider.dart';
 import 'providers/presence_provider.dart';
+import 'providers/settings_provider.dart';
 import 'screens/login_screen.dart';
 import 'screens/chat_list_screen.dart';
 import 'screens/chat_screen.dart';
 import 'screens/group_create_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/new_chat_screen.dart';
+import 'screens/settings_screen.dart';
 
-void main() {
-  runApp(const MessengerApp());
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final settingsProvider = SettingsProvider();
+  await settingsProvider.load();
+  runApp(MessengerApp(settingsProvider: settingsProvider));
 }
 
 class MessengerApp extends StatelessWidget {
-  const MessengerApp({super.key});
+  final SettingsProvider settingsProvider;
+
+  const MessengerApp({super.key, required this.settingsProvider});
 
   @override
   Widget build(BuildContext context) {
@@ -46,49 +53,61 @@ class MessengerApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => PresenceProvider(wsService: wsService),
         ),
+        ChangeNotifierProvider.value(value: settingsProvider),
       ],
-      child: MaterialApp(
-        title: 'Messenger',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          colorSchemeSeed: const Color(0xFFCE93D8),
-          useMaterial3: true,
-          scaffoldBackgroundColor: const Color(0xFFF3E5F5),
-          appBarTheme: const AppBarTheme(
-            backgroundColor: Color(0xFFBA68C8),
-            foregroundColor: Colors.white,
-          ),
-        ),
-        home: const _AuthGate(),
-        onGenerateRoute: (settings) {
-          switch (settings.name) {
-            case '/login':
-              return MaterialPageRoute(
-                  builder: (_) => const LoginScreen());
-            case '/chats':
-              return MaterialPageRoute(
-                  builder: (_) => const ChatListScreen());
-            case '/chat':
-              final args = settings.arguments as Map<String, dynamic>;
-              return MaterialPageRoute(
-                builder: (_) => ChatScreen(
-                  roomId: args['roomId'] as String,
-                  roomName: args['roomName'] as String,
-                ),
-              );
-            case '/create-group':
-              return MaterialPageRoute(
-                  builder: (_) => const GroupCreateScreen());
-            case '/new-chat':
-              return MaterialPageRoute(
-                  builder: (_) => const NewChatScreen());
-            case '/profile':
-              return MaterialPageRoute(
-                  builder: (_) => const ProfileScreen());
-            default:
-              return MaterialPageRoute(
-                  builder: (_) => const LoginScreen());
-          }
+      child: Consumer<SettingsProvider>(
+        builder: (context, settings, _) {
+          return MaterialApp(
+            title: 'Messenger',
+            debugShowCheckedModeBanner: false,
+            theme: ThemeData(
+              colorSchemeSeed: settings.theme.seed,
+              useMaterial3: true,
+              brightness: settings.theme.brightness,
+              scaffoldBackgroundColor: settings.theme.scaffold,
+              appBarTheme: AppBarTheme(
+                backgroundColor: settings.theme.appBar,
+                foregroundColor: settings.theme.foreground,
+              ),
+              textTheme: settings.buildTextTheme(),
+              fontFamily: settings.resolvedFontFamily,
+            ),
+            home: const _AuthGate(),
+            onGenerateRoute: (routeSettings) {
+              switch (routeSettings.name) {
+                case '/login':
+                  return MaterialPageRoute(
+                      builder: (_) => const LoginScreen());
+                case '/chats':
+                  return MaterialPageRoute(
+                      builder: (_) => const ChatListScreen());
+                case '/chat':
+                  final args =
+                      routeSettings.arguments as Map<String, dynamic>;
+                  return MaterialPageRoute(
+                    builder: (_) => ChatScreen(
+                      roomId: args['roomId'] as String,
+                      roomName: args['roomName'] as String,
+                    ),
+                  );
+                case '/create-group':
+                  return MaterialPageRoute(
+                      builder: (_) => const GroupCreateScreen());
+                case '/new-chat':
+                  return MaterialPageRoute(
+                      builder: (_) => const NewChatScreen());
+                case '/profile':
+                  return MaterialPageRoute(
+                      builder: (_) => const ProfileScreen());
+                case '/settings':
+                  return MaterialPageRoute(
+                      builder: (_) => const SettingsScreen());
+                default:
+                  return MaterialPageRoute(
+                      builder: (_) => const LoginScreen());
+              }
+            },
+          );
         },
       ),
     );

@@ -13,6 +13,7 @@ import '../config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/presence_provider.dart';
+import '../providers/settings_provider.dart';
 
 const _videoExtensions = ['.mp4', '.mov', '.m4v', '.avi', '.webm', '.mkv'];
 
@@ -198,12 +199,16 @@ class _ChatScreenState extends State<ChatScreen> {
                     final msg = messages[index];
                     final isMe = msg.senderId == currentUserId;
 
+                    final appTheme = context.read<SettingsProvider>().theme;
                     return _MessageBubble(
                       content: msg.content,
                       mediaUrl: msg.mediaUrl,
                       senderName: msg.senderName,
                       time: DateFormat.Hm().format(msg.createdAt.toLocal()),
                       isMe: isMe,
+                      myBubbleColor: appTheme.myBubble,
+                      otherBubbleColor: appTheme.otherBubble,
+                      isDark: appTheme.brightness == Brightness.dark,
                     );
                   },
                 );
@@ -254,7 +259,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             const SizedBox(width: 8),
             IconButton(
-              icon: const Icon(Icons.send, color: Color(0xFFBA68C8)),
+              icon: Icon(Icons.send, color: context.watch<SettingsProvider>().theme.appBar),
               onPressed: _sendMessage,
             ),
           ],
@@ -270,6 +275,9 @@ class _MessageBubble extends StatelessWidget {
   final String senderName;
   final String time;
   final bool isMe;
+  final Color myBubbleColor;
+  final Color otherBubbleColor;
+  final bool isDark;
 
   const _MessageBubble({
     required this.content,
@@ -277,6 +285,9 @@ class _MessageBubble extends StatelessWidget {
     required this.senderName,
     required this.time,
     required this.isMe,
+    required this.myBubbleColor,
+    required this.otherBubbleColor,
+    this.isDark = false,
   });
 
   static void _showImageViewer(BuildContext context, String imageUrl) {
@@ -339,7 +350,7 @@ class _MessageBubble extends StatelessWidget {
         constraints:
             BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
         decoration: BoxDecoration(
-          color: isMe ? const Color(0xFFBA68C8) : const Color(0xFFF3E5F5),
+          color: isMe ? myBubbleColor : otherBubbleColor,
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(16),
             topRight: const Radius.circular(16),
@@ -359,7 +370,7 @@ class _MessageBubble extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    color: isMe ? Colors.white70 : Colors.black54,
+                    color: isMe ? Colors.white70 : (isDark ? Colors.white54 : Colors.black54),
                   ),
                 ),
               ),
@@ -393,7 +404,7 @@ class _MessageBubble extends StatelessWidget {
               GptMarkdown(
                 content,
                 style: TextStyle(
-                  color: isMe ? Colors.white : Colors.black87,
+                  color: isMe ? Colors.white : (isDark ? Colors.white : Colors.black87),
                   fontSize: 15,
                 ),
                 useDollarSignsForLatex: true,
@@ -418,7 +429,7 @@ class _MessageBubble extends StatelessWidget {
               time,
               style: TextStyle(
                 fontSize: 10,
-                color: isMe ? Colors.white60 : Colors.black45,
+                color: isMe ? Colors.white60 : (isDark ? Colors.white38 : Colors.black45),
               ),
             ),
           ],
