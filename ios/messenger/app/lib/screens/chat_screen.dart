@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:image_picker/image_picker.dart';
+import '../config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/presence_provider.dart';
@@ -46,6 +49,24 @@ class _ChatScreenState extends State<ChatScreen> {
 
     context.read<ChatProvider>().sendMessage(widget.roomId, content);
     _messageController.clear();
+  }
+
+  Future<void> _pickAndSendImage() async {
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(source: ImageSource.gallery);
+    if (picked == null) return;
+
+    try {
+      final chatProvider = context.read<ChatProvider>();
+      final mediaUrl = await chatProvider.apiService.uploadFile(picked.path);
+      chatProvider.sendMessage(widget.roomId, '', mediaUrl: mediaUrl);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to send image: $e')),
+        );
+      }
+    }
   }
 
   void _onTyping() {
@@ -107,6 +128,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
                     return _MessageBubble(
                       content: msg.content,
+                      mediaUrl: msg.mediaUrl,
                       senderName: msg.senderName,
                       time: DateFormat.Hm().format(msg.createdAt.toLocal()),
                       isMe: isMe,
@@ -138,6 +160,10 @@ class _ChatScreenState extends State<ChatScreen> {
       child: SafeArea(
         child: Row(
           children: [
+            IconButton(
+              icon: const Icon(Icons.photo, color: Colors.grey),
+              onPressed: _pickAndSendImage,
+            ),
             Expanded(
               child: TextField(
                 controller: _messageController,
@@ -168,12 +194,14 @@ class _ChatScreenState extends State<ChatScreen> {
 
 class _MessageBubble extends StatelessWidget {
   final String content;
+  final String mediaUrl;
   final String senderName;
   final String time;
   final bool isMe;
 
   const _MessageBubble({
     required this.content,
+    this.mediaUrl = '',
     required this.senderName,
     required this.time,
     required this.isMe,
@@ -213,14 +241,32 @@ class _MessageBubble extends StatelessWidget {
                   ),
                 ),
               ),
-            GptMarkdown(
-              content,
-              style: TextStyle(
-                color: isMe ? Colors.white : Colors.black87,
-                fontSize: 15,
+            if (mediaUrl.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: CachedNetworkImage(
+                    imageUrl: mediaUrl.startsWith('http')
+                        ? mediaUrl
+                        : '${AppConfig.baseUrl}$mediaUrl',
+                    placeholder: (context, url) => const SizedBox(
+                      height: 150,
+                      child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                    ),
+                    errorWidget: (context, url, error) => const Icon(Icons.broken_image),
+                  ),
+                ),
               ),
-              useDollarSignsForLatex: true,
-            ),
+            if (content.isNotEmpty)
+              GptMarkdown(
+                content,
+                style: TextStyle(
+                  color: isMe ? Colors.white : Colors.black87,
+                  fontSize: 15,
+                ),
+                useDollarSignsForLatex: true,
+              ),
             const SizedBox(height: 2),
             Text(
               time,
