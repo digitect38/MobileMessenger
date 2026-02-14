@@ -20,6 +20,8 @@ dependencies:
   gpt_markdown: ^1.1.5
   video_player: ^2.8.2
   chewie: ^1.7.5
+  flutter_highlight: ^0.7.0
+  highlight: ^0.7.0
 
 dev_dependencies:
   flutter_test:

@@ -7,6 +7,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
+import 'package:flutter_highlight/flutter_highlight.dart';
+import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import '../config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
@@ -153,8 +155,17 @@ class _ChatScreenState extends State<ChatScreen> {
                 final filtered =
                     typing.where((id) => id != currentUserId).toList();
                 if (filtered.isEmpty) return const SizedBox.shrink();
+                final parts = filtered.map((id) {
+                  final name = presence.getUsername(id);
+                  final activity = presence.getActivity(id);
+                  if (name.isNotEmpty) {
+                    return '$name is $activity...';
+                  }
+                  return '$activity...';
+                }).toList();
+                final label = parts.join(', ');
                 return Text(
-                  'typing...',
+                  label,
                   style: TextStyle(
                       fontSize: 12, color: Colors.white.withValues(alpha: 0.7)),
                 );
@@ -386,6 +397,21 @@ class _MessageBubble extends StatelessWidget {
                   fontSize: 15,
                 ),
                 useDollarSignsForLatex: true,
+                codeBuilder: (context, name, code, closed) {
+                  return ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: HighlightView(
+                      code,
+                      language: name.isNotEmpty ? name : 'plaintext',
+                      theme: atomOneDarkTheme,
+                      padding: const EdgeInsets.all(12),
+                      textStyle: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 13,
+                      ),
+                    ),
+                  );
+                },
               ),
             const SizedBox(height: 2),
             Text(

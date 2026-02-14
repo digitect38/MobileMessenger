@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -95,6 +97,26 @@ type imageGenResponse struct {
 	} `json:"error,omitempty"`
 }
 
+// Video generation types (Sora API)
+type videoGenResponse struct {
+	ID        string `json:"id"`
+	Status    string `json:"status"`
+	Error     *struct {
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+}
+
+// isImageURL checks if a media URL points to a supported image format
+func isImageURL(url string) bool {
+	lower := strings.ToLower(url)
+	for _, ext := range []string{".png", ".jpg", ".jpeg", ".gif", ".webp"} {
+		if strings.HasSuffix(lower, ext) {
+			return true
+		}
+	}
+	return false
+}
+
 // mediaToDataURI reads a local media file and returns a base64 data URI for the OpenAI vision API
 func (b *Bot) mediaToDataURI(mediaURL string) string {
 	if mediaURL == "" {
@@ -126,14 +148,16 @@ func (b *Bot) mediaToDataURI(mediaURL string) string {
 	return fmt.Sprintf("data:%s;base64,%s", mime, base64.StdEncoding.EncodeToString(data))
 }
 
-// startTyping sends typing indicators every 3 seconds until the returned stop function is called
-func (b *Bot) startTyping(roomID string) func() {
+// startTyping sends typing indicators every 3 seconds until the returned stop function is called.
+// activity can be "typing", "generating image", or "generating video".
+func (b *Bot) startTyping(roomID string, activity string) func() {
 	send := func() {
 		outMsg := WSMessage{
 			Type:      "typing",
 			RoomID:    roomID,
 			UserID:    b.userID,
 			Username:  "ChatGPT",
+			Content:   activity,
 			Timestamp: time.Now().UTC().Format(time.RFC3339),
 		}
 		b.server.deliverToRoomViaHub(roomID, outMsg)
@@ -164,7 +188,7 @@ func (b *Bot) HandleMessage(roomID, senderID, content, mediaURL string) {
 	}
 
 	// Show typing indicator continuously until we're done
-	stopTyping := b.startTyping(roomID)
+	stopTyping := b.startTyping(roomID, "typing")
 	defer stopTyping()
 
 	// Fetch recent messages for conversation context
@@ -180,14 +204,22 @@ func (b *Bot) HandleMessage(roomID, senderID, content, mediaURL string) {
 When the user asks you to generate, create, draw, or make an image/picture/photo, respond with EXACTLY this format on the first line:
 [GENERATE_IMAGE] detailed prompt describing the image to generate
 
-Then on subsequent lines you can add a brief text message about the image.
+When the user asks you to generate, create, or make a video/clip/animation, respond with EXACTLY this format on the first line:
+[GENERATE_VIDEO] detailed prompt describing the video to generate
 
-Example:
+Then on subsequent lines you can add a brief text message.
+
+Examples:
 User: "draw me a sunset over mountains"
 You: "[GENERATE_IMAGE] A photorealistic sunset over snow-capped mountains with orange and purple sky, dramatic lighting, high detail
 Here's a beautiful mountain sunset for you!"
 
-Only use [GENERATE_IMAGE] when the user explicitly asks for image generation.`
+User: "make me a video of a cat playing"
+You: "[GENERATE_VIDEO] A cute orange tabby cat playfully batting at a ball of yarn in a cozy living room, natural lighting, cinematic
+Here's a fun cat video for you!"
+
+Only use [GENERATE_IMAGE] when the user explicitly asks for image generation.
+Only use [GENERATE_VIDEO] when the user explicitly asks for video generation.`
 
 	chatMessages := []openAIChatMessage{
 		{Role: "system", Content: systemPrompt},
@@ -201,7 +233,7 @@ Only use [GENERATE_IMAGE] when the user explicitly asks for image generation.`
 			role = "assistant"
 		}
 
-		if m.MediaURL != "" && role == "user" {
+		if m.MediaURL != "" && role == "user" && isImageURL(m.MediaURL) {
 			parts := []contentPart{}
 			if m.Content != "" {
 				parts = append(parts, contentPart{Type: "text", Text: m.Content})
@@ -220,7 +252,7 @@ Only use [GENERATE_IMAGE] when the user explicitly asks for image generation.`
 	alreadyInHistory := len(messages) > 0 && messages[0].SenderID == senderID &&
 		messages[0].Content == content && messages[0].MediaURL == mediaURL
 	if !alreadyInHistory {
-		if mediaURL != "" {
+		if mediaURL != "" && isImageURL(mediaURL) {
 			parts := []contentPart{}
 			if content != "" {
 				parts = append(parts, contentPart{Type: "text", Text: content})
@@ -244,7 +276,19 @@ Only use [GENERATE_IMAGE] when the user explicitly asks for image generation.`
 
 	// Check if GPT wants to generate an image
 	if strings.HasPrefix(reply, "[GENERATE_IMAGE]") {
+		stopTyping()                                          // stop generic "typing"
+		stopImgTyping := b.startTyping(roomID, "generating image") // start specific
+		defer stopImgTyping()
 		b.handleImageGeneration(roomID, reply)
+		return
+	}
+
+	// Check if GPT wants to generate a video
+	if strings.HasPrefix(reply, "[GENERATE_VIDEO]") {
+		stopTyping()                                           // stop generic "typing"
+		stopVidTyping := b.startTyping(roomID, "generating video") // start specific
+		defer stopVidTyping()
+		b.handleVideoGeneration(roomID, reply)
 		return
 	}
 
@@ -408,6 +452,192 @@ func (b *Bot) generateImage(prompt string) ([]byte, error) {
 	}
 
 	return nil, fmt.Errorf("no image data or URL in response")
+}
+
+func (b *Bot) handleVideoGeneration(roomID, reply string) {
+	lines := strings.SplitN(reply, "\n", 2)
+	videoPrompt := strings.TrimPrefix(lines[0], "[GENERATE_VIDEO]")
+	videoPrompt = strings.TrimSpace(videoPrompt)
+
+	textReply := ""
+	if len(lines) > 1 {
+		textReply = strings.TrimSpace(lines[1])
+	}
+
+	log.Printf("Bot: generating video with prompt: %s", videoPrompt)
+
+	videoData, err := b.generateVideo(videoPrompt)
+	if err != nil {
+		log.Printf("Bot: video generation error: %v", err)
+		b.sendTextReply(roomID, "Sorry, I couldn't generate that video: "+err.Error())
+		return
+	}
+
+	mediaID := uuid.New().String()
+	filename := mediaID + ".mp4"
+	filePath := filepath.Join(b.server.config.MediaDir, filename)
+
+	if err := os.MkdirAll(b.server.config.MediaDir, 0755); err != nil {
+		log.Printf("Bot: failed to create media dir: %v", err)
+		b.sendTextReply(roomID, "Sorry, I generated the video but couldn't save it.")
+		return
+	}
+
+	if err := os.WriteFile(filePath, videoData, 0644); err != nil {
+		log.Printf("Bot: failed to save video: %v", err)
+		b.sendTextReply(roomID, "Sorry, I generated the video but couldn't save it.")
+		return
+	}
+
+	mediaURL := fmt.Sprintf("/api/media/%s", filename)
+
+	dbMsg, err := b.server.db.CreateMessage(roomID, b.userID, textReply, mediaURL, "text")
+	if err != nil {
+		log.Printf("Bot: failed to save video reply: %v", err)
+		return
+	}
+
+	outMsg := WSMessage{
+		Type:      "chat_message",
+		RoomID:    roomID,
+		MessageID: dbMsg.ID,
+		Content:   textReply,
+		MediaURL:  mediaURL,
+		UserID:    b.userID,
+		Username:  "ChatGPT",
+		Timestamp: dbMsg.CreatedAt.UTC().Format(time.RFC3339),
+	}
+
+	if err := b.server.rmq.PublishToRoom(roomID, outMsg); err != nil {
+		log.Printf("Bot: failed to publish to room %s: %v", roomID, err)
+		b.server.deliverToRoomViaHub(roomID, outMsg)
+	}
+
+	log.Printf("Bot: sent generated video %s to room %s", filename, roomID)
+}
+
+func (b *Bot) generateVideo(prompt string) ([]byte, error) {
+	// Step 1: Create video generation job via multipart/form-data
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	writer.WriteField("model", "sora-2")
+	writer.WriteField("prompt", prompt)
+	writer.WriteField("seconds", "4")
+	writer.WriteField("size", "1280x720")
+	writer.Close()
+
+	req, err := http.NewRequest("POST", "https://api.openai.com/v1/videos", body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+b.key)
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response: %w", err)
+	}
+
+	// Check content type - if it's not JSON, the API returned an error page
+	ct := resp.Header.Get("Content-Type")
+	mediaType, _, _ := mime.ParseMediaType(ct)
+	if mediaType != "application/json" {
+		return nil, fmt.Errorf("unexpected response (status %d): %s", resp.StatusCode, string(respBody[:min(len(respBody), 200)]))
+	}
+
+	var createResp videoGenResponse
+	if err := json.Unmarshal(respBody, &createResp); err != nil {
+		return nil, fmt.Errorf("failed to parse create response: %w (body: %s)", err, string(respBody[:min(len(respBody), 200)]))
+	}
+
+	if createResp.Error != nil {
+		return nil, fmt.Errorf("API error: %s", createResp.Error.Message)
+	}
+
+	if createResp.ID == "" {
+		return nil, fmt.Errorf("no video ID in response: %s", string(respBody[:min(len(respBody), 200)]))
+	}
+
+	videoID := createResp.ID
+	log.Printf("Bot: video job created: %s", videoID)
+
+	// Step 2: Poll for completion (up to 5 minutes)
+	pollClient := &http.Client{Timeout: 15 * time.Second}
+	deadline := time.Now().Add(5 * time.Minute)
+
+	for time.Now().Before(deadline) {
+		time.Sleep(5 * time.Second)
+
+		pollReq, err := http.NewRequest("GET", fmt.Sprintf("https://api.openai.com/v1/videos/%s", videoID), nil)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create poll request: %w", err)
+		}
+		pollReq.Header.Set("Authorization", "Bearer "+b.key)
+
+		pollResp, err := pollClient.Do(pollReq)
+		if err != nil {
+			log.Printf("Bot: poll error (will retry): %v", err)
+			continue
+		}
+
+		pollBody, err := io.ReadAll(pollResp.Body)
+		pollResp.Body.Close()
+		if err != nil {
+			continue
+		}
+
+		var status videoGenResponse
+		if err := json.Unmarshal(pollBody, &status); err != nil {
+			continue
+		}
+
+		if status.Error != nil {
+			return nil, fmt.Errorf("video generation failed: %s", status.Error.Message)
+		}
+
+		log.Printf("Bot: video %s status: %s", videoID, status.Status)
+
+		if status.Status == "completed" || status.Status == "succeeded" {
+			break
+		}
+		if status.Status == "failed" || status.Status == "error" {
+			return nil, fmt.Errorf("video generation failed with status: %s", status.Status)
+		}
+	}
+
+	// Step 3: Download the video
+	dlReq, err := http.NewRequest("GET", fmt.Sprintf("https://api.openai.com/v1/videos/%s/content", videoID), nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create download request: %w", err)
+	}
+	dlReq.Header.Set("Authorization", "Bearer "+b.key)
+
+	dlClient := &http.Client{Timeout: 120 * time.Second}
+	dlResp, err := dlClient.Do(dlReq)
+	if err != nil {
+		return nil, fmt.Errorf("failed to download video: %w", err)
+	}
+	defer dlResp.Body.Close()
+
+	if dlResp.StatusCode != http.StatusOK {
+		errBody, _ := io.ReadAll(dlResp.Body)
+		return nil, fmt.Errorf("download failed (status %d): %s", dlResp.StatusCode, string(errBody[:min(len(errBody), 200)]))
+	}
+
+	videoData, err := io.ReadAll(dlResp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read video data: %w", err)
+	}
+
+	log.Printf("Bot: downloaded video %s (%d bytes)", videoID, len(videoData))
+	return videoData, nil
 }
 
 func (b *Bot) callOpenAI(messages []openAIChatMessage) (string, error) {
