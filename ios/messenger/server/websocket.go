@@ -245,7 +245,7 @@ func (s *Server) handleWSMessage(client *Client, msg WSMessage) {
 }
 
 func (s *Server) handleChatMessage(client *Client, msg WSMessage) {
-	if msg.RoomID == "" || msg.Content == "" {
+	if msg.RoomID == "" || (msg.Content == "" && msg.MediaURL == "") {
 		return
 	}
 
@@ -281,7 +281,7 @@ func (s *Server) handleChatMessage(client *Client, msg WSMessage) {
 
 	// Trigger bot reply if bot is active and is a member of this room
 	if s.bot != nil && s.db.IsRoomMember(msg.RoomID, s.bot.userID) {
-		go s.bot.HandleMessage(msg.RoomID, client.userID, msg.Content)
+		go s.bot.HandleMessage(msg.RoomID, client.userID, msg.Content, msg.MediaURL)
 	}
 }
 

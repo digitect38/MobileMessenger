@@ -207,6 +207,44 @@ class _MessageBubble extends StatelessWidget {
     required this.isMe,
   });
 
+  static void _showImageViewer(BuildContext context, String imageUrl) {
+    Navigator.of(context).push(
+      PageRouteBuilder(
+        opaque: false,
+        barrierColor: Colors.black87,
+        barrierDismissible: true,
+        pageBuilder: (context, _, __) => GestureDetector(
+          onTap: () => Navigator.of(context).pop(),
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              leading: IconButton(
+                icon: const Icon(Icons.close, color: Colors.white),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ),
+            extendBodyBehindAppBar: true,
+            body: Center(
+              child: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4.0,
+                child: CachedNetworkImage(
+                  imageUrl: imageUrl,
+                  placeholder: (context, url) =>
+                      const CircularProgressIndicator(color: Colors.white),
+                  errorWidget: (context, url, error) =>
+                      const Icon(Icons.broken_image, color: Colors.white, size: 48),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Align(
@@ -244,17 +282,25 @@ class _MessageBubble extends StatelessWidget {
             if (mediaUrl.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: CachedNetworkImage(
-                    imageUrl: mediaUrl.startsWith('http')
+                child: GestureDetector(
+                  onTap: () => _showImageViewer(
+                    context,
+                    mediaUrl.startsWith('http')
                         ? mediaUrl
                         : '${AppConfig.baseUrl}$mediaUrl',
-                    placeholder: (context, url) => const SizedBox(
-                      height: 150,
-                      child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: CachedNetworkImage(
+                      imageUrl: mediaUrl.startsWith('http')
+                          ? mediaUrl
+                          : '${AppConfig.baseUrl}$mediaUrl',
+                      placeholder: (context, url) => const SizedBox(
+                        height: 150,
+                        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                      ),
+                      errorWidget: (context, url, error) => const Icon(Icons.broken_image),
                     ),
-                    errorWidget: (context, url, error) => const Icon(Icons.broken_image),
                   ),
                 ),
               ),
