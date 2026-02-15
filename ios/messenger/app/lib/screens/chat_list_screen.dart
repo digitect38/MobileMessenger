@@ -47,7 +47,40 @@ class _ChatListScreenState extends State<ChatListScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Messages'),
+        title: Row(
+          children: [
+            const Text('Messages'),
+            const SizedBox(width: 8),
+            Consumer<WebSocketService>(
+              builder: (context, ws, _) {
+                final Color color;
+                final String tooltip;
+                switch (ws.status) {
+                  case ConnectionStatus.connected:
+                    color = Colors.greenAccent;
+                    tooltip = 'Connected';
+                  case ConnectionStatus.connecting:
+                    color = Colors.orangeAccent;
+                    tooltip = 'Connecting...';
+                  case ConnectionStatus.disconnected:
+                    color = Colors.redAccent;
+                    tooltip = 'Disconnected';
+                }
+                return Tooltip(
+                  message: tooltip,
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.group_add),

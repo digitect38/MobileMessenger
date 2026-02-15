@@ -37,7 +37,7 @@ class MessengerApp extends StatelessWidget {
       providers: [
         Provider<ApiService>.value(value: apiService),
         Provider<AuthService>.value(value: authService),
-        Provider<WebSocketService>.value(value: wsService),
+        ChangeNotifierProvider<WebSocketService>.value(value: wsService),
         ChangeNotifierProvider(
           create: (_) => AuthProvider(
             apiService: apiService,
