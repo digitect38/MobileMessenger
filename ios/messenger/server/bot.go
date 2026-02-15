@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -179,7 +180,8 @@ func (b *Bot) startTyping(roomID string, activity string) func() {
 		}
 	}()
 
-	return func() { close(done) }
+	var once sync.Once
+	return func() { once.Do(func() { close(done) }) }
 }
 
 func (b *Bot) HandleMessage(roomID, senderID, content, mediaURL string) {

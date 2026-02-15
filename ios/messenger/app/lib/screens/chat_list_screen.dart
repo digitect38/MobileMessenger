@@ -134,25 +134,59 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     ? '${room.members.length} members'
                     : 'Tap to chat';
 
-                return ListTile(
-                  leading: UserAvatar(
-                    userId: room.id,
-                    displayName: room.name,
+                return Dismissible(
+                  key: Key(room.id),
+                  direction: DismissDirection.endToStart,
+                  background: Container(
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.only(right: 20),
+                    color: Colors.red,
+                    child: const Icon(Icons.delete, color: Colors.white),
                   ),
-                  title: Text(
-                    room.name,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(subtitle),
-                  onTap: () {
-                    Navigator.of(context).pushNamed(
-                      '/chat',
-                      arguments: {
-                        'roomId': room.id,
-                        'roomName': room.name,
-                      },
+                  confirmDismiss: (_) async {
+                    return await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Delete Chat'),
+                        content: Text(
+                            'Delete "${room.name}" and all its messages?'),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Cancel'),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('Delete',
+                                style: TextStyle(color: Colors.red)),
+                          ),
+                        ],
+                      ),
                     );
                   },
+                  onDismissed: (_) {
+                    context.read<ChatProvider>().deleteRoom(room.id);
+                  },
+                  child: ListTile(
+                    leading: UserAvatar(
+                      userId: room.id,
+                      displayName: room.name,
+                    ),
+                    title: Text(
+                      room.name,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(subtitle),
+                    onTap: () {
+                      Navigator.of(context).pushNamed(
+                        '/chat',
+                        arguments: {
+                          'roomId': room.id,
+                          'roomName': room.name,
+                        },
+                      );
+                    },
+                  ),
                 );
               },
             ),

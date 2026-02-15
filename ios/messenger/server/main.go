@@ -83,6 +83,7 @@ func (s *Server) setupRoutes() {
 
 	api.HandleFunc("/rooms", s.HandleListRooms).Methods("GET")
 	api.HandleFunc("/rooms", s.HandleCreateRoom).Methods("POST")
+	api.HandleFunc("/rooms/{id}", s.HandleDeleteRoom).Methods("DELETE")
 	api.HandleFunc("/rooms/{id}/members", s.HandleAddMember).Methods("POST")
 	api.HandleFunc("/rooms/{id}/messages", s.HandleGetMessages).Methods("GET")
 	api.HandleFunc("/upload", s.HandleUpload).Methods("POST")

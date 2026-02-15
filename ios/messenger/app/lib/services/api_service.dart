@@ -81,6 +81,16 @@ class ApiService {
     throw ApiException(jsonDecode(res.body)['error'] ?? 'Failed to create room');
   }
 
+  Future<void> deleteRoom(String roomId) async {
+    final res = await http.delete(
+      Uri.parse('${AppConfig.apiUrl}/rooms/$roomId'),
+      headers: _headers,
+    );
+    if (res.statusCode != 200) {
+      throw ApiException('Failed to delete room');
+    }
+  }
+
   Future<void> addMember(String roomId, String userId) async {
     final res = await http.post(
       Uri.parse('${AppConfig.apiUrl}/rooms/$roomId/members'),

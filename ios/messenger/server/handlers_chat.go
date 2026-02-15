@@ -104,6 +104,23 @@ func (s *Server) HandleCreateRoom(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, room)
 }
 
+func (s *Server) HandleDeleteRoom(w http.ResponseWriter, r *http.Request) {
+	claims := GetClaims(r)
+	roomID := mux.Vars(r)["id"]
+
+	if !s.db.IsRoomMember(roomID, claims.UserID) {
+		writeJSON(w, http.StatusForbidden, ErrorResponse{Error: "not a member of this room"})
+		return
+	}
+
+	if err := s.db.DeleteRoom(roomID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, ErrorResponse{Error: "failed to delete room"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
 func (s *Server) HandleAddMember(w http.ResponseWriter, r *http.Request) {
 	claims := GetClaims(r)
 	roomID := mux.Vars(r)["id"]

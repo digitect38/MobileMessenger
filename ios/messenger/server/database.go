@@ -179,6 +179,17 @@ func (d *Database) FindOneOnOneRoom(userID1, userID2 string) (*ChatRoom, error) 
 	return &room, nil
 }
 
+func (d *Database) DeleteRoom(roomID string) error {
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	tx.Exec("DELETE FROM messages WHERE room_id = ?", roomID)
+	tx.Exec("DELETE FROM room_members WHERE room_id = ?", roomID)
+	tx.Exec("DELETE FROM chat_rooms WHERE id = ?", roomID)
+	return tx.Commit()
+}
+
 func (d *Database) AddRoomMember(roomID, userID string) error {
 	_, err := d.db.Exec(
 		"INSERT OR IGNORE INTO room_members (room_id, user_id, joined_at) VALUES (?, ?, ?)",
