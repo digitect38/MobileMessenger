@@ -17,6 +17,7 @@ class ChatProvider extends ChangeNotifier {
 
   List<ChatRoom> _rooms = [];
   final Map<String, List<Message>> _messages = {};
+  final Map<LlmProvider, String> _aiServerRoomIds = {};
   bool _isLoading = false;
   bool _isAiResponding = false;
   StreamSubscription? _wsSub;
@@ -87,9 +88,33 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<String?> _ensureAIServerRoom(LlmProvider provider) async {
+    if (_aiServerRoomIds.containsKey(provider)) {
+      return _aiServerRoomIds[provider];
+    }
+    try {
+      final aiUserId = LlmConfig.aiUserId(provider);
+      final room = await apiService.ensureAIRoom(aiUserId);
+      _aiServerRoomIds[provider] = room.id;
+      return room.id;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> loadMessages(String roomId) async {
-    // AI rooms are local-only — no server fetch needed
-    if (LlmConfig.isAiRoom(roomId)) return;
+    if (LlmConfig.isAiRoom(roomId)) {
+      final provider = LlmConfig.providerFromRoomId(roomId);
+      if (provider == null) return;
+      final serverRoomId = await _ensureAIServerRoom(provider);
+      if (serverRoomId == null) return;
+      try {
+        final messages = await apiService.getMessages(serverRoomId);
+        _messages[roomId] = messages;
+        notifyListeners();
+      } catch (_) {}
+      return;
+    }
 
     try {
       final messages = await apiService.getMessages(roomId);
@@ -118,8 +143,18 @@ class ChatProvider extends ChangeNotifier {
   }
 
   Future<bool> deleteRoom(String roomId) async {
-    // AI rooms: just clear local messages
+    // AI rooms: delete server room and clear local state
     if (LlmConfig.isAiRoom(roomId)) {
+      final provider = LlmConfig.providerFromRoomId(roomId);
+      if (provider != null) {
+        final serverRoomId = _aiServerRoomIds[provider];
+        if (serverRoomId != null) {
+          try {
+            await apiService.deleteRoom(serverRoomId);
+          } catch (_) {}
+          _aiServerRoomIds.remove(provider);
+        }
+      }
       _messages.remove(roomId);
       notifyListeners();
       return true;
@@ -137,7 +172,7 @@ class ChatProvider extends ChangeNotifier {
   }
 
   void sendMessage(String roomId, String content, {String? mediaUrl}) {
-    // AI rooms: add user message locally and route to LLM
+    // AI rooms: persist to server and route to LLM
     if (LlmConfig.isAiRoom(roomId)) {
       final userMsg = Message(
         id: const Uuid().v4(),
@@ -145,16 +180,32 @@ class ChatProvider extends ChangeNotifier {
         senderId: 'me',
         senderName: 'You',
         content: content,
+        mediaUrl: mediaUrl ?? '',
         createdAt: DateTime.now(),
       );
       _messages.putIfAbsent(roomId, () => []);
       _messages[roomId]!.insert(0, userMsg);
       notifyListeners();
-      _handleLlmRequest(roomId, content);
+
+      // Save user message to server in the background
+      _saveUserMessageToServer(roomId, content, mediaUrl: mediaUrl);
+
+      _handleLlmRequest(roomId, content.isEmpty ? '(sent an image)' : content);
       return;
     }
 
     wsService.sendChatMessage(roomId, content, mediaUrl: mediaUrl);
+  }
+
+  Future<void> _saveUserMessageToServer(String roomId, String content, {String? mediaUrl}) async {
+    final provider = LlmConfig.providerFromRoomId(roomId);
+    if (provider == null) return;
+    final serverRoomId = await _ensureAIServerRoom(provider);
+    if (serverRoomId == null) return;
+    try {
+      // Empty sender_id → server defaults to authenticated user
+      await apiService.saveAIMessage(serverRoomId, '', content, mediaUrl: mediaUrl ?? '');
+    } catch (_) {}
   }
 
   void sendTyping(String roomId) {
@@ -167,6 +218,19 @@ class ChatProvider extends ChangeNotifier {
     wsService.sendReadReceipt(roomId, messageId);
   }
 
+  static const _openAiSystemPrompt = '''You are ChatGPT, a helpful AI assistant. Respond concisely and helpfully.
+
+You can generate images and videos. When the user asks you to create, draw, generate, or make an image or picture, respond ONLY with:
+[IMAGE: detailed prompt describing the image]
+
+When the user asks you to create or generate a video or animation, respond ONLY with:
+[VIDEO: detailed prompt describing the video]
+
+For image/video requests, refine the user's description into a detailed English prompt. Do NOT add any other text — respond ONLY with the tag. For all other requests, respond normally as a helpful assistant.''';
+
+  static final _imageTagRegex = RegExp(r'^\[IMAGE:\s*(.+)\]$', dotAll: true);
+  static final _videoTagRegex = RegExp(r'^\[VIDEO:\s*(.+)\]$', dotAll: true);
+
   List<Map<String, String>> _buildContextMessages(String roomId, String userMessage) {
     final settings = _settingsProvider!;
     final messages = _messages[roomId] ?? [];
@@ -174,15 +238,20 @@ class ChatProvider extends ChangeNotifier {
     final provider = LlmConfig.providerFromRoomId(roomId);
     final agentName = provider != null ? LlmConfig.agentName(provider) : 'AI';
 
+    final isOpenAi = provider == LlmProvider.openai;
+    final systemContent = isOpenAi
+        ? _openAiSystemPrompt
+        : 'You are $agentName, a helpful AI assistant. Respond concisely and helpfully.';
+
     // Messages are stored newest-first, take the last N and reverse for chronological order
     final recentMessages = messages.take(contextCount).toList().reversed;
 
     final contextList = <Map<String, String>>[
-      {'role': 'system', 'content': 'You are $agentName, a helpful AI assistant. Respond concisely and helpfully.'},
+      {'role': 'system', 'content': systemContent},
     ];
 
     for (final msg in recentMessages) {
-      if (msg.senderId == 'ai-assistant') {
+      if (msg.senderId == 'ai-assistant' || LlmConfig.isAiRoom(msg.senderId)) {
         contextList.add({'role': 'assistant', 'content': msg.content});
       } else {
         contextList.add({'role': 'user', 'content': msg.content});
@@ -229,16 +298,181 @@ class ChatProvider extends ChangeNotifier {
         apiKey: settings.getApiKey(provider),
         model: settings.getModel(provider),
         messages: contextMessages,
+        endpoint: provider == LlmProvider.ollama ? settings.ollamaEndpoint : null,
       )) {
         buffer.write(chunk);
         _updatePlaceholder(roomId, placeholderId, buffer.toString(), agentName);
       }
+
+      // For OpenAI: check if GPT responded with an image/video generation tag
+      if (provider == LlmProvider.openai) {
+        final response = buffer.toString().trim();
+        final imageMatch = _imageTagRegex.firstMatch(response);
+        final videoMatch = _videoTagRegex.firstMatch(response);
+
+        if (imageMatch != null) {
+          final prompt = imageMatch.group(1)!.trim();
+          _updatePlaceholder(roomId, placeholderId, 'Generating image...', agentName);
+          await _handleImageGeneration(roomId, placeholderId, prompt, agentName);
+          _isAiResponding = false;
+          notifyListeners();
+          return;
+        }
+
+        if (videoMatch != null) {
+          final prompt = videoMatch.group(1)!.trim();
+          _updatePlaceholder(roomId, placeholderId, 'Starting video generation...', agentName);
+          await _handleVideoGeneration(roomId, placeholderId, prompt, agentName);
+          _isAiResponding = false;
+          notifyListeners();
+          return;
+        }
+      }
+
+      // Save AI response to server
+      _saveAIResponseToServer(roomId, provider, buffer.toString());
     } catch (e) {
       _updatePlaceholder(roomId, placeholderId, 'Error: $e', LlmConfig.agentName(provider));
     }
 
     _isAiResponding = false;
     notifyListeners();
+  }
+
+  Future<void> _handleImageGeneration(
+    String roomId, String placeholderId, String prompt, String senderName,
+  ) async {
+    final settings = _settingsProvider;
+    if (settings == null) return;
+
+    try {
+      final imageUrl = await _llmService.generateImage(
+        apiKey: settings.getApiKey(LlmProvider.openai),
+        prompt: prompt,
+      );
+
+      // Replace placeholder with image message
+      final messages = _messages[roomId];
+      if (messages == null) return;
+      final index = messages.indexWhere((m) => m.id == placeholderId);
+      if (index == -1) return;
+
+      messages[index] = Message(
+        id: placeholderId,
+        roomId: roomId,
+        senderId: 'ai-assistant',
+        senderName: senderName,
+        content: prompt,
+        mediaUrl: imageUrl,
+        createdAt: messages[index].createdAt,
+      );
+      notifyListeners();
+
+      // Save image message to server
+      final provider = LlmConfig.providerFromRoomId(roomId);
+      if (provider != null) {
+        _saveAIResponseToServer(roomId, provider, prompt, mediaUrl: imageUrl);
+      }
+    } catch (e) {
+      _updatePlaceholder(roomId, placeholderId, 'Image generation failed: $e', senderName);
+    }
+  }
+
+  Future<void> _handleVideoGeneration(
+    String roomId, String placeholderId, String prompt, String senderName,
+  ) async {
+    final settings = _settingsProvider;
+    if (settings == null) return;
+
+    try {
+      final apiKey = settings.getApiKey(LlmProvider.openai);
+      final videoId = await _llmService.createVideo(
+        apiKey: apiKey,
+        prompt: prompt,
+      );
+
+      // Poll for completion
+      while (true) {
+        await Future.delayed(const Duration(seconds: 15));
+        final status = await _llmService.getVideoStatus(
+          apiKey: apiKey,
+          videoId: videoId,
+        );
+
+        final state = status['status'] as String? ?? '';
+        final progress = status['progress'] as int? ?? 0;
+
+        if (state == 'failed') {
+          _updatePlaceholder(roomId, placeholderId, 'Video generation failed.', senderName);
+          return;
+        }
+
+        if (state == 'completed') {
+          _updatePlaceholder(roomId, placeholderId, 'Downloading video...', senderName);
+          final localPath = await _llmService.downloadVideo(
+            apiKey: apiKey,
+            videoId: videoId,
+          );
+
+          // Replace placeholder with video message
+          final messages = _messages[roomId];
+          if (messages == null) return;
+          final index = messages.indexWhere((m) => m.id == placeholderId);
+          if (index == -1) return;
+
+          messages[index] = Message(
+            id: placeholderId,
+            roomId: roomId,
+            senderId: 'ai-assistant',
+            senderName: senderName,
+            content: prompt,
+            mediaUrl: localPath,
+            createdAt: messages[index].createdAt,
+          );
+          notifyListeners();
+
+          // Save video message to server
+          final provider = LlmConfig.providerFromRoomId(roomId);
+          if (provider != null) {
+            _saveAIResponseToServer(roomId, provider, prompt, mediaUrl: localPath);
+          }
+          return;
+        }
+
+        _updatePlaceholder(
+          roomId, placeholderId,
+          'Generating video... $progress%',
+          senderName,
+        );
+      }
+    } catch (e) {
+      _updatePlaceholder(roomId, placeholderId, 'Video generation failed: $e', senderName);
+    }
+  }
+
+  Future<void> _saveAIResponseToServer(String roomId, LlmProvider provider, String content, {String mediaUrl = ''}) async {
+    final serverRoomId = await _ensureAIServerRoom(provider);
+    if (serverRoomId == null) return;
+    try {
+      final aiUserId = LlmConfig.aiUserId(provider);
+      await apiService.saveAIMessage(serverRoomId, aiUserId, content, mediaUrl: mediaUrl);
+    } catch (_) {}
+  }
+
+  Future<int> archiveMessages(String roomId, DateTime before) async {
+    if (LlmConfig.isAiRoom(roomId)) {
+      final provider = LlmConfig.providerFromRoomId(roomId);
+      if (provider == null) return 0;
+      final serverRoomId = await _ensureAIServerRoom(provider);
+      if (serverRoomId == null) return 0;
+      final deleted = await apiService.archiveMessages(serverRoomId, before);
+      // Reload messages after archive
+      await loadMessages(roomId);
+      return deleted;
+    }
+    final deleted = await apiService.archiveMessages(roomId, before);
+    await loadMessages(roomId);
+    return deleted;
   }
 
   void _updatePlaceholder(String roomId, String messageId, String content, String senderName) {

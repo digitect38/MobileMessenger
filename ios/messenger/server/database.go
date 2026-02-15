@@ -123,7 +123,7 @@ func (d *Database) GetUserByID(id string) (*User, error) {
 
 func (d *Database) SearchUsers(query string) ([]User, error) {
 	rows, err := d.db.Query(
-		"SELECT id, username, display_name, avatar_url, created_at FROM users WHERE username LIKE ? OR display_name LIKE ? LIMIT 20",
+		"SELECT id, username, display_name, avatar_url, created_at FROM users WHERE (username LIKE ? OR display_name LIKE ?) AND id NOT LIKE 'ai-%' LIMIT 20",
 		"%"+query+"%", "%"+query+"%",
 	)
 	if err != nil {
@@ -310,6 +310,53 @@ func (d *Database) MarkRead(messageID, userID string) error {
 		messageID, userID, time.Now(),
 	)
 	return err
+}
+
+// AI user operations
+
+func (d *Database) EnsureAIUsers() error {
+	aiUsers := []struct {
+		ID          string
+		Username    string
+		DisplayName string
+	}{
+		{"ai-openai", "ai-openai", "ChatGPT"},
+		{"ai-anthropic", "ai-anthropic", "Claude"},
+		{"ai-gemini", "ai-gemini", "Gemini"},
+		{"ai-grok", "ai-grok", "Grok"},
+		{"ai-ollama", "ai-ollama", "Ollama"},
+	}
+
+	for _, u := range aiUsers {
+		_, err := d.db.Exec(
+			"INSERT OR IGNORE INTO users (id, username, password_hash, display_name, created_at) VALUES (?, ?, ?, ?, ?)",
+			u.ID, u.Username, "!ai-system-user", u.DisplayName, time.Now(),
+		)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *Database) IsAIUser(userID string) bool {
+	aiUsers := map[string]bool{
+		"ai-openai": true, "ai-anthropic": true,
+		"ai-gemini": true, "ai-grok": true,
+		"ai-ollama": true,
+	}
+	return aiUsers[userID]
+}
+
+func (d *Database) DeleteMessagesBefore(roomID string, before time.Time) (int64, error) {
+	result, err := d.db.Exec(
+		"DELETE FROM messages WHERE room_id = ? AND created_at < ?",
+		roomID, before,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 func (d *Database) Close() error {

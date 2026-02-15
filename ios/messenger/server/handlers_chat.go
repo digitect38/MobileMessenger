@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gorilla/mux"
 )
@@ -179,6 +180,78 @@ func (s *Server) HandleGetMessages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, messages)
+}
+
+// SaveAIMessageRequest is the body for POST /api/rooms/{id}/messages
+type SaveAIMessageRequest struct {
+	SenderID string `json:"sender_id"`
+	Content  string `json:"content"`
+	MediaURL string `json:"media_url"`
+}
+
+func (s *Server) HandleSaveAIMessage(w http.ResponseWriter, r *http.Request) {
+	claims := GetClaims(r)
+	roomID := mux.Vars(r)["id"]
+
+	if !s.db.IsRoomMember(roomID, claims.UserID) {
+		writeJSON(w, http.StatusForbidden, ErrorResponse{Error: "not a member of this room"})
+		return
+	}
+
+	var req SaveAIMessageRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: "invalid request body"})
+		return
+	}
+
+	// Default sender_id to authenticated user if empty
+	if req.SenderID == "" {
+		req.SenderID = claims.UserID
+	}
+
+	// sender_id must be either the authenticated user or an AI user
+	if req.SenderID != claims.UserID && !s.db.IsAIUser(req.SenderID) {
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: "sender_id must be the current user or an AI user"})
+		return
+	}
+
+	msg, err := s.db.CreateMessage(roomID, req.SenderID, req.Content, req.MediaURL, "text")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, ErrorResponse{Error: "failed to save message"})
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, msg)
+}
+
+func (s *Server) HandleArchiveMessages(w http.ResponseWriter, r *http.Request) {
+	claims := GetClaims(r)
+	roomID := mux.Vars(r)["id"]
+
+	if !s.db.IsRoomMember(roomID, claims.UserID) {
+		writeJSON(w, http.StatusForbidden, ErrorResponse{Error: "not a member of this room"})
+		return
+	}
+
+	beforeStr := r.URL.Query().Get("before")
+	if beforeStr == "" {
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: "query parameter 'before' required (RFC3339)"})
+		return
+	}
+
+	before, err := time.Parse(time.RFC3339, beforeStr)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: "invalid 'before' format, use RFC3339"})
+		return
+	}
+
+	deleted, err := s.db.DeleteMessagesBefore(roomID, before)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, ErrorResponse{Error: "failed to archive messages"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{"deleted": deleted})
 }
 
 func (s *Server) HandleSearchUsers(w http.ResponseWriter, r *http.Request) {

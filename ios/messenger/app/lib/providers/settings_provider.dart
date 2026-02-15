@@ -36,6 +36,7 @@ class SettingsProvider extends ChangeNotifier {
   final Map<LlmProvider, String> _llmApiKeys = {};
   final Map<LlmProvider, String> _llmModels = {};
   int _llmContextCount = 10;
+  String _ollamaEndpoint = 'http://localhost:11434';
 
   String get fontFamily => _fontFamily;
   double get fontSize => _fontSize;
@@ -45,12 +46,17 @@ class SettingsProvider extends ChangeNotifier {
       orElse: () => themes[0]);
 
   int get llmContextCount => _llmContextCount;
+  String get ollamaEndpoint => _ollamaEndpoint;
 
   List<LlmProvider> get configuredProviders =>
       LlmProvider.values.where((p) => isProviderConfigured(p)).toList();
 
-  bool isProviderConfigured(LlmProvider provider) =>
-      (_llmApiKeys[provider] ?? '').isNotEmpty;
+  bool isProviderConfigured(LlmProvider provider) {
+    if (provider == LlmProvider.ollama) {
+      return _ollamaEndpoint.isNotEmpty;
+    }
+    return (_llmApiKeys[provider] ?? '').isNotEmpty;
+  }
 
   String getApiKey(LlmProvider provider) => _llmApiKeys[provider] ?? '';
 
@@ -176,6 +182,8 @@ class SettingsProvider extends ChangeNotifier {
     _themeName = prefs.getString(_themeKey) ?? 'Magenta';
     _llmContextCount = prefs.getInt(_llmContextCountKey) ?? 10;
 
+    _ollamaEndpoint = prefs.getString('ollama_endpoint') ?? 'http://localhost:11434';
+
     // Load per-provider API keys and models
     for (final provider in LlmProvider.values) {
       final key = prefs.getString('llm_api_key_${provider.name}') ?? '';
@@ -239,6 +247,13 @@ class SettingsProvider extends ChangeNotifier {
     _llmModels[provider] = model;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('llm_model_${provider.name}', model);
+    notifyListeners();
+  }
+
+  Future<void> setOllamaEndpoint(String endpoint) async {
+    _ollamaEndpoint = endpoint;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('ollama_endpoint', endpoint);
     notifyListeners();
   }
 

@@ -102,6 +102,52 @@ class ApiService {
     }
   }
 
+  // AI room helpers
+
+  Future<ChatRoom> ensureAIRoom(String aiUserId) async {
+    final res = await http.post(
+      Uri.parse('${AppConfig.apiUrl}/rooms'),
+      headers: _headers,
+      body: jsonEncode({
+        'name': '',
+        'is_group': false,
+        'members': [aiUserId],
+      }),
+    );
+    if (res.statusCode == 200 || res.statusCode == 201) {
+      return ChatRoom.fromJson(jsonDecode(res.body));
+    }
+    throw ApiException(jsonDecode(res.body)['error'] ?? 'Failed to ensure AI room');
+  }
+
+  Future<Message> saveAIMessage(String roomId, String senderId, String content, {String mediaUrl = ''}) async {
+    final res = await http.post(
+      Uri.parse('${AppConfig.apiUrl}/rooms/$roomId/messages'),
+      headers: _headers,
+      body: jsonEncode({
+        'sender_id': senderId,
+        'content': content,
+        'media_url': mediaUrl,
+      }),
+    );
+    if (res.statusCode == 201) {
+      return Message.fromJson(jsonDecode(res.body));
+    }
+    throw ApiException('Failed to save AI message');
+  }
+
+  Future<int> archiveMessages(String roomId, DateTime before) async {
+    final beforeStr = before.toUtc().toIso8601String();
+    final res = await http.delete(
+      Uri.parse('${AppConfig.apiUrl}/rooms/$roomId/messages?before=$beforeStr'),
+      headers: _headers,
+    );
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body)['deleted'] as int;
+    }
+    throw ApiException('Failed to archive messages');
+  }
+
   // Messages
 
   Future<List<Message>> getMessages(String roomId,

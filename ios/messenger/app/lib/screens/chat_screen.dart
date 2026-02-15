@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -27,8 +28,10 @@ bool _isVideo(String url) {
   return _videoExtensions.any((ext) => lower.contains(ext));
 }
 
+bool _isLocalFile(String url) => url.startsWith('/');
+
 String _fullUrl(String url) {
-  if (url.startsWith('http')) return url;
+  if (url.startsWith('http') || _isLocalFile(url)) return url;
   return '${AppConfig.baseUrl}$url';
 }
 
@@ -80,8 +83,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
     try {
       final chatProvider = context.read<ChatProvider>();
-      final mediaUrl = await chatProvider.apiService.uploadFile(picked.path);
-      chatProvider.sendMessage(widget.roomId, '', mediaUrl: mediaUrl);
+      if (LlmConfig.isAiRoom(widget.roomId)) {
+        chatProvider.sendMessage(widget.roomId, '', mediaUrl: picked.path);
+      } else {
+        final mediaUrl = await chatProvider.apiService.uploadFile(picked.path);
+        chatProvider.sendMessage(widget.roomId, '', mediaUrl: mediaUrl);
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -98,8 +105,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
     try {
       final chatProvider = context.read<ChatProvider>();
-      final mediaUrl = await chatProvider.apiService.uploadFile(picked.path);
-      chatProvider.sendMessage(widget.roomId, '', mediaUrl: mediaUrl);
+      if (LlmConfig.isAiRoom(widget.roomId)) {
+        chatProvider.sendMessage(widget.roomId, '', mediaUrl: picked.path);
+      } else {
+        final mediaUrl = await chatProvider.apiService.uploadFile(picked.path);
+        chatProvider.sendMessage(widget.roomId, '', mediaUrl: mediaUrl);
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -136,6 +147,46 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _showArchiveDialog() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Archive Messages'),
+        content: const Text(
+          'This will permanently delete all messages older than 24 hours from the server. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Archive', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final before = DateTime.now().subtract(const Duration(hours: 24));
+      final deleted = await context.read<ChatProvider>().archiveMessages(widget.roomId, before);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Archived $deleted message${deleted == 1 ? '' : 's'}')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Archive failed: $e')),
+        );
+      }
+    }
   }
 
   void _onTyping() {
@@ -180,6 +231,14 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
           ],
         ),
+        actions: [
+          if (LlmConfig.isAiRoom(widget.roomId))
+            IconButton(
+              icon: const Icon(Icons.archive_outlined),
+              tooltip: 'Archive old messages',
+              onPressed: _showArchiveDialog,
+            ),
+        ],
       ),
       body: Column(
         children: [
@@ -254,7 +313,6 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildInputBar() {
-    final isAiChat = LlmConfig.isAiRoom(widget.roomId);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
@@ -270,11 +328,10 @@ class _ChatScreenState extends State<ChatScreen> {
       child: SafeArea(
         child: Row(
           children: [
-            if (!isAiChat)
-              IconButton(
-                icon: const Icon(Icons.attach_file, color: Colors.grey),
-                onPressed: _showAttachMenu,
-              ),
+            IconButton(
+              icon: const Icon(Icons.attach_file, color: Colors.grey),
+              onPressed: _showAttachMenu,
+            ),
             Expanded(
               child: TextField(
                 controller: _messageController,
@@ -362,6 +419,42 @@ class _MessageBubble extends StatelessWidget {
     );
   }
 
+  static void _showLocalImageViewer(BuildContext context, String filePath) {
+    Navigator.of(context).push(
+      PageRouteBuilder(
+        opaque: false,
+        barrierColor: Colors.black87,
+        barrierDismissible: true,
+        pageBuilder: (context, _, __) => GestureDetector(
+          onTap: () => Navigator.of(context).pop(),
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              leading: IconButton(
+                icon: const Icon(Icons.close, color: Colors.white),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ),
+            extendBodyBehindAppBar: true,
+            body: Center(
+              child: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4.0,
+                child: Image.file(
+                  File(filePath),
+                  errorBuilder: (_, __, ___) =>
+                      const Icon(Icons.broken_image, color: Colors.white, size: 48),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   static void _showVideoPlayer(BuildContext context, String videoUrl) {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -420,17 +513,25 @@ class _MessageBubble extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: GestureDetector(
-                  onTap: () => _showImageViewer(context, fullMediaUrl),
+                  onTap: () => _isLocalFile(fullMediaUrl)
+                      ? _showLocalImageViewer(context, fullMediaUrl)
+                      : _showImageViewer(context, fullMediaUrl),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: CachedNetworkImage(
-                      imageUrl: fullMediaUrl,
-                      placeholder: (context, url) => const SizedBox(
-                        height: 150,
-                        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                      ),
-                      errorWidget: (context, url, error) => const Icon(Icons.broken_image),
-                    ),
+                    child: _isLocalFile(fullMediaUrl)
+                        ? Image.file(
+                            File(fullMediaUrl),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
+                          )
+                        : CachedNetworkImage(
+                            imageUrl: fullMediaUrl,
+                            placeholder: (context, url) => const SizedBox(
+                              height: 150,
+                              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                            ),
+                            errorWidget: (context, url, error) => const Icon(Icons.broken_image),
+                          ),
                   ),
                 ),
               ),
@@ -672,10 +773,12 @@ class _VideoThumbnailState extends State<_VideoThumbnail> {
   @override
   void initState() {
     super.initState();
-    _controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl))
-      ..initialize().then((_) {
-        if (mounted) setState(() => _initialized = true);
-      });
+    _controller = _isLocalFile(widget.videoUrl)
+        ? VideoPlayerController.file(File(widget.videoUrl))
+        : VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
+    _controller!.initialize().then((_) {
+      if (mounted) setState(() => _initialized = true);
+    });
   }
 
   @override
@@ -739,8 +842,10 @@ class _FullScreenVideoPlayerState extends State<_FullScreenVideoPlayer> {
   @override
   void initState() {
     super.initState();
-    _videoController = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl))
-      ..initialize().then((_) {
+    _videoController = _isLocalFile(widget.videoUrl)
+        ? VideoPlayerController.file(File(widget.videoUrl))
+        : VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
+    _videoController.initialize().then((_) {
         if (mounted) {
           setState(() {
             _chewieController = ChewieController(

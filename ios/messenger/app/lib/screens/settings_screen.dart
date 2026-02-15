@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/llm_config.dart';
 import '../providers/settings_provider.dart';
 
@@ -87,13 +88,39 @@ class SettingsScreen extends StatelessWidget {
               ),
               const Divider(),
               const _SectionHeader('AI Agents'),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.blue.withValues(alpha: 0.2)),
+                  ),
+                  child: const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.info_outline, size: 18, color: Colors.blue),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Each AI provider requires its own API key with paid credits. '
+                          'Get your key from each provider\'s developer console.',
+                          style: TextStyle(fontSize: 12.5, color: Colors.blue),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               ...LlmProvider.values.map((provider) {
                 final isConfigured = settings.isProviderConfigured(provider);
+                final isOllama = provider == LlmProvider.ollama;
                 final apiKey = settings.getApiKey(provider);
                 final model = settings.getModel(provider);
                 return ExpansionTile(
                   leading: Icon(
-                    Icons.smart_toy,
+                    isOllama ? Icons.computer : Icons.smart_toy,
                     color: isConfigured ? Colors.green : Colors.grey,
                   ),
                   title: Text(LlmConfig.agentName(provider)),
@@ -110,20 +137,41 @@ class SettingsScreen extends StatelessWidget {
                       ? const Icon(Icons.check_circle, color: Colors.green, size: 20)
                       : null,
                   children: [
-                    ListTile(
-                      leading: const Icon(Icons.key),
-                      title: const Text('API Key'),
-                      subtitle: Text(apiKey.isEmpty
-                          ? 'Not set'
-                          : '\u2022' * 8 + apiKey.substring(
-                              (apiKey.length - 4).clamp(0, apiKey.length))),
-                      onTap: () => _showApiKeyDialog(context, settings, provider),
-                    ),
+                    if (isOllama)
+                      ListTile(
+                        leading: const Icon(Icons.link),
+                        title: const Text('Endpoint URL'),
+                        subtitle: Text(settings.ollamaEndpoint.isEmpty
+                            ? 'Not set'
+                            : settings.ollamaEndpoint),
+                        onTap: () => _showOllamaEndpointDialog(context, settings),
+                      )
+                    else
+                      ListTile(
+                        leading: const Icon(Icons.key),
+                        title: const Text('API Key'),
+                        subtitle: Text(apiKey.isEmpty
+                            ? 'Not set'
+                            : '\u2022' * 8 + apiKey.substring(
+                                (apiKey.length - 4).clamp(0, apiKey.length))),
+                        onTap: () => _showApiKeyDialog(context, settings, provider),
+                      ),
                     ListTile(
                       leading: const Icon(Icons.model_training),
                       title: const Text('Model'),
                       subtitle: Text(model),
                       onTap: () => _showModelPicker(context, settings, provider),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.open_in_new),
+                      title: Text(isOllama ? 'Browse Models' : 'Get API Key'),
+                      subtitle: Text(isOllama
+                          ? 'Ollama Model Library'
+                          : '${LlmConfig.displayName(provider)} Developer Console'),
+                      onTap: () => launchUrl(
+                        Uri.parse(LlmConfig.consoleUrls[provider]!),
+                        mode: LaunchMode.externalApplication,
+                      ),
                     ),
                   ],
                 );
@@ -237,6 +285,37 @@ class SettingsScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  void _showOllamaEndpointDialog(BuildContext context, SettingsProvider settings) {
+    final controller = TextEditingController(text: settings.ollamaEndpoint);
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Ollama Endpoint'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            hintText: 'http://localhost:11434',
+            border: OutlineInputBorder(),
+          ),
+          keyboardType: TextInputType.url,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () {
+              settings.setOllamaEndpoint(controller.text.trim());
+              Navigator.pop(context);
+            },
+            child: const Text('Save'),
+          ),
+        ],
       ),
     );
   }

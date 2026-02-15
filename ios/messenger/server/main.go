@@ -35,6 +35,13 @@ func main() {
 	defer rmq.Close()
 	log.Println("RabbitMQ connected")
 
+	// Ensure AI system users exist
+	if err := db.EnsureAIUsers(); err != nil {
+		log.Printf("Warning: failed to create AI users: %v", err)
+	} else {
+		log.Println("AI system users ready")
+	}
+
 	// Create server
 	s := &Server{
 		config: config,
@@ -86,6 +93,8 @@ func (s *Server) setupRoutes() {
 	api.HandleFunc("/rooms/{id}", s.HandleDeleteRoom).Methods("DELETE")
 	api.HandleFunc("/rooms/{id}/members", s.HandleAddMember).Methods("POST")
 	api.HandleFunc("/rooms/{id}/messages", s.HandleGetMessages).Methods("GET")
+	api.HandleFunc("/rooms/{id}/messages", s.HandleSaveAIMessage).Methods("POST")
+	api.HandleFunc("/rooms/{id}/messages", s.HandleArchiveMessages).Methods("DELETE")
 	api.HandleFunc("/upload", s.HandleUpload).Methods("POST")
 	api.HandleFunc("/users/me/avatar", s.HandleUpdateAvatar).Methods("PUT")
 	api.HandleFunc("/users", s.HandleSearchUsers).Methods("GET")
