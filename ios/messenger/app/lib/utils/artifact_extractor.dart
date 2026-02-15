@@ -83,6 +83,7 @@ class ArtifactExtractor {
     .result { color: #b5cea8; margin-top: 8px; padding-top: 8px; border-top: 1px solid #333; }
     .error { color: #f44747; font-weight: bold; }
     .plot { max-width: 100%; margin: 8px 0; border-radius: 4px; }
+    .pkg { color: #569cd6; font-style: italic; }
   </style>
 </head>
 <body>
@@ -105,10 +106,12 @@ class ArtifactExtractor {
         status.textContent = 'Initializing Python...';
         const pyodide = await loadPyodide();
 
-        status.textContent = 'Installing packages...';
+        // Install micropip for PyPI package installation
+        await pyodide.loadPackage(['micropip']);
+
         // Redirect stdout/stderr
         pyodide.runPython(`
-import sys, io
+import sys
 class OutputCapture:
     def __init__(self, cls):
         self.cls = cls
@@ -125,31 +128,56 @@ sys.stdout = OutputCapture('stdout')
 sys.stderr = OutputCapture('stderr')
 `);
 
-        // Check if code needs matplotlib
         const code = `$escaped`;
-        if (code.includes('matplotlib') || code.includes('plt')) {
-          await pyodide.loadPackage(['matplotlib']);
-          // Setup matplotlib for non-interactive backend
-          pyodide.runPython(`
+
+        // Auto-detect and install all imported packages
+        status.textContent = 'Installing packages...';
+        try {
+          await pyodide.loadPackagesFromImports(code);
+        } catch(e) {
+          // Some packages need micropip instead
+        }
+
+        // Use micropip for any remaining packages
+        // Parse import statements and try micropip for failures
+        const importRegex = /^(?:import|from)\\s+(\\w+)/gm;
+        let match;
+        const pkgs = new Set();
+        while ((match = importRegex.exec(code)) !== null) {
+          pkgs.add(match[1]);
+        }
+        for (const pkg of pkgs) {
+          try {
+            pyodide.runPython(`import \${pkg}`);
+          } catch(e) {
+            try {
+              addOutput(`Installing \${pkg}...\\n`, 'pkg');
+              await pyodide.runPythonAsync(`
+import micropip
+await micropip.install('\${pkg}')
+`);
+            } catch(e2) {
+              addOutput(`Could not install \${pkg}: \${e2.message}\\n`, 'stderr');
+            }
+          }
+        }
+
+        // Setup matplotlib if imported
+        if (code.includes('matplotlib')) {
+          try {
+            pyodide.runPython(`
 import matplotlib
 matplotlib.use('AGG')
+import matplotlib.pyplot as plt
+plt.style.use('dark_background')
 `);
-        }
-        if (code.includes('numpy') || code.includes('np')) {
-          await pyodide.loadPackage(['numpy']);
-        }
-        if (code.includes('pandas')) {
-          await pyodide.loadPackage(['pandas']);
-        }
-        if (code.includes('scipy')) {
-          await pyodide.loadPackage(['scipy']);
+          } catch(e) {}
         }
 
         status.textContent = 'Running...';
-
         const result = await pyodide.runPythonAsync(code);
 
-        // Check for matplotlib figures
+        // Render matplotlib plots if any
         try {
           const hasPlot = pyodide.runPython(`
 import matplotlib.pyplot as plt

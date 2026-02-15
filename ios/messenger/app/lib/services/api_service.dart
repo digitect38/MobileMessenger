@@ -146,6 +146,20 @@ class ApiService {
     throw ApiException('Failed to update avatar');
   }
 
+  // Code execution
+
+  Future<Map<String, dynamic>> executeCode(String code, String language) async {
+    final res = await http.post(
+      Uri.parse('${AppConfig.apiUrl}/execute'),
+      headers: _headers,
+      body: jsonEncode({'code': code, 'language': language}),
+    );
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body);
+    }
+    throw ApiException(jsonDecode(res.body)['error'] ?? 'Execution failed');
+  }
+
   // Media
 
   Future<String> uploadFile(String filePath) async {

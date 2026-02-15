@@ -89,4 +89,5 @@ func (s *Server) setupRoutes() {
 	api.HandleFunc("/upload", s.HandleUpload).Methods("POST")
 	api.HandleFunc("/users/me/avatar", s.HandleUpdateAvatar).Methods("PUT")
 	api.HandleFunc("/users", s.HandleSearchUsers).Methods("GET")
+	api.HandleFunc("/execute", s.HandleExecuteCode).Methods("POST")
 }

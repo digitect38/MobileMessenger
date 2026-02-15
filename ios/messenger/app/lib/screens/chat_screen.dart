@@ -17,6 +17,7 @@ import '../providers/presence_provider.dart';
 import '../providers/settings_provider.dart';
 import '../utils/artifact_extractor.dart';
 import 'artifact_preview_screen.dart';
+import 'code_execution_screen.dart';
 
 const _videoExtensions = ['.mp4', '.mov', '.m4v', '.avi', '.webm', '.mkv'];
 
@@ -446,6 +447,10 @@ class _MessageBubble extends StatelessWidget {
                   final isHtml = lang == 'html' && closed;
                   final isPython =
                       ArtifactExtractor.isPython(lang) && closed;
+                  final isCSharp = (lang == 'csharp' ||
+                          lang == 'cs' ||
+                          lang == 'c#') &&
+                      closed;
                   final highlightLang =
                       lang.isNotEmpty ? lang : 'plaintext';
                   return _CodeBlockWidget(
@@ -454,6 +459,7 @@ class _MessageBubble extends StatelessWidget {
                     highlightLang: highlightLang,
                     isHtml: isHtml,
                     isPython: isPython,
+                    isCSharp: isCSharp,
                   );
                 },
               ),
@@ -478,6 +484,7 @@ class _CodeBlockWidget extends StatefulWidget {
   final String highlightLang;
   final bool isHtml;
   final bool isPython;
+  final bool isCSharp;
 
   const _CodeBlockWidget({
     required this.code,
@@ -485,6 +492,7 @@ class _CodeBlockWidget extends StatefulWidget {
     required this.highlightLang,
     required this.isHtml,
     this.isPython = false,
+    this.isCSharp = false,
   });
 
   @override
@@ -527,28 +535,39 @@ class _CodeBlockWidgetState extends State<_CodeBlockWidget> {
                 ),
               ),
               const Spacer(),
-              if (widget.isHtml || widget.isPython)
+              if (widget.isHtml || widget.isPython || widget.isCSharp)
                 GestureDetector(
                   onTap: () {
-                    final String html;
-                    final String title;
-                    if (widget.isPython) {
-                      html = ArtifactExtractor.buildPythonHtml(widget.code);
-                      title = 'Python Output';
-                    } else {
-                      html = ArtifactExtractor.wrapInHtmlDocument(
-                          body: widget.code);
-                      title = 'HTML Preview';
-                    }
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => ArtifactPreviewScreen(
-                          htmlContent: html,
-                          title: title,
-                          allowNetwork: widget.isPython,
+                    if (widget.isCSharp) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => CodeExecutionScreen(
+                            code: widget.code,
+                            language: widget.language,
+                          ),
                         ),
-                      ),
-                    );
+                      );
+                    } else {
+                      final String html;
+                      final String title;
+                      if (widget.isPython) {
+                        html = ArtifactExtractor.buildPythonHtml(widget.code);
+                        title = 'Python Output';
+                      } else {
+                        html = ArtifactExtractor.wrapInHtmlDocument(
+                            body: widget.code);
+                        title = 'HTML Preview';
+                      }
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ArtifactPreviewScreen(
+                            htmlContent: html,
+                            title: title,
+                            allowNetwork: widget.isPython,
+                          ),
+                        ),
+                      );
+                    }
                   },
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -572,7 +591,8 @@ class _CodeBlockWidgetState extends State<_CodeBlockWidget> {
                     ),
                   ),
                 ),
-              if (widget.isHtml || widget.isPython) const SizedBox(width: 8),
+              if (widget.isHtml || widget.isPython || widget.isCSharp)
+                const SizedBox(width: 8),
               GestureDetector(
                 onTap: _copyCode,
                 child: Icon(

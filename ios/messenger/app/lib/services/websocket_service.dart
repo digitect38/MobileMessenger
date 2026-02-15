@@ -105,9 +105,11 @@ class WebSocketService extends ChangeNotifier {
     _token = null;
   }
 
+  @override
   void dispose() {
     _disposed = true;
     disconnect();
     _messageController.close();
+    super.dispose();
   }
 }
