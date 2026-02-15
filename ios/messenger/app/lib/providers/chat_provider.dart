@@ -50,6 +50,7 @@ class ChatProvider extends ChangeNotifier {
 
   void updateSettings(SettingsProvider settings) {
     _settingsProvider = settings;
+    notifyListeners();
   }
 
   void startListening() {
@@ -201,7 +202,10 @@ class ChatProvider extends ChangeNotifier {
     _isAiResponding = true;
     notifyListeners();
 
-    // Create placeholder message
+    // Build context BEFORE inserting the empty placeholder
+    final contextMessages = _buildContextMessages(roomId, userMessage);
+
+    // Create placeholder message for streaming response
     final placeholderId = const Uuid().v4();
     final agentName = LlmConfig.agentName(provider);
     final placeholder = Message(
@@ -218,7 +222,6 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final contextMessages = _buildContextMessages(roomId, userMessage);
       final buffer = StringBuffer();
 
       await for (final chunk in _llmService.getCompletionStream(
