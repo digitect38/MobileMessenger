@@ -444,6 +444,8 @@ class _MessageBubble extends StatelessWidget {
                 codeBuilder: (context, name, code, closed) {
                   final lang = name.trim().toLowerCase();
                   final isHtml = lang == 'html' && closed;
+                  final isPython =
+                      ArtifactExtractor.isPython(lang) && closed;
                   final highlightLang =
                       lang.isNotEmpty ? lang : 'plaintext';
                   return _CodeBlockWidget(
@@ -451,6 +453,7 @@ class _MessageBubble extends StatelessWidget {
                     language: lang,
                     highlightLang: highlightLang,
                     isHtml: isHtml,
+                    isPython: isPython,
                   );
                 },
               ),
@@ -474,12 +477,14 @@ class _CodeBlockWidget extends StatefulWidget {
   final String language;
   final String highlightLang;
   final bool isHtml;
+  final bool isPython;
 
   const _CodeBlockWidget({
     required this.code,
     required this.language,
     required this.highlightLang,
     required this.isHtml,
+    this.isPython = false,
   });
 
   @override
@@ -522,16 +527,25 @@ class _CodeBlockWidgetState extends State<_CodeBlockWidget> {
                 ),
               ),
               const Spacer(),
-              if (widget.isHtml)
+              if (widget.isHtml || widget.isPython)
                 GestureDetector(
                   onTap: () {
-                    final html = ArtifactExtractor.wrapInHtmlDocument(
-                        body: widget.code);
+                    final String html;
+                    final String title;
+                    if (widget.isPython) {
+                      html = ArtifactExtractor.buildPythonHtml(widget.code);
+                      title = 'Python Output';
+                    } else {
+                      html = ArtifactExtractor.wrapInHtmlDocument(
+                          body: widget.code);
+                      title = 'HTML Preview';
+                    }
                     Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => ArtifactPreviewScreen(
                           htmlContent: html,
-                          title: 'HTML Preview',
+                          title: title,
+                          allowNetwork: widget.isPython,
                         ),
                       ),
                     );
@@ -558,7 +572,7 @@ class _CodeBlockWidgetState extends State<_CodeBlockWidget> {
                     ),
                   ),
                 ),
-              if (widget.isHtml) const SizedBox(width: 8),
+              if (widget.isHtml || widget.isPython) const SizedBox(width: 8),
               GestureDetector(
                 onTap: _copyCode,
                 child: Icon(
