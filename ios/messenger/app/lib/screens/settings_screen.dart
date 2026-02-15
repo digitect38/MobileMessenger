@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../models/llm_config.dart';
 import '../providers/settings_provider.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -82,6 +84,55 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('Font Size'),
                 subtitle: Text(settings.fontSizeLabel),
                 onTap: () => _showFontSizePicker(context, settings),
+              ),
+              const Divider(),
+              const _SectionHeader('AI Agents'),
+              ...LlmProvider.values.map((provider) {
+                final isConfigured = settings.isProviderConfigured(provider);
+                final apiKey = settings.getApiKey(provider);
+                final model = settings.getModel(provider);
+                return ExpansionTile(
+                  leading: Icon(
+                    Icons.smart_toy,
+                    color: isConfigured ? Colors.green : Colors.grey,
+                  ),
+                  title: Text(LlmConfig.agentName(provider)),
+                  subtitle: Text(
+                    isConfigured
+                        ? model
+                        : 'Not configured',
+                    style: TextStyle(
+                      color: isConfigured ? null : Colors.grey,
+                      fontSize: 13,
+                    ),
+                  ),
+                  trailing: isConfigured
+                      ? const Icon(Icons.check_circle, color: Colors.green, size: 20)
+                      : null,
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.key),
+                      title: const Text('API Key'),
+                      subtitle: Text(apiKey.isEmpty
+                          ? 'Not set'
+                          : '\u2022' * 8 + apiKey.substring(
+                              (apiKey.length - 4).clamp(0, apiKey.length))),
+                      onTap: () => _showApiKeyDialog(context, settings, provider),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.model_training),
+                      title: const Text('Model'),
+                      subtitle: Text(model),
+                      onTap: () => _showModelPicker(context, settings, provider),
+                    ),
+                  ],
+                );
+              }),
+              ListTile(
+                leading: const Icon(Icons.history),
+                title: const Text('Context Messages'),
+                subtitle: Text('${settings.llmContextCount} messages'),
+                onTap: () => _showContextCountPicker(context, settings),
               ),
               const Divider(),
               const _SectionHeader('Preview'),
@@ -184,6 +235,149 @@ class SettingsScreen extends StatelessWidget {
                 },
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showApiKeyDialog(BuildContext context, SettingsProvider settings, LlmProvider provider) {
+    final controller = TextEditingController(text: settings.getApiKey(provider));
+    showDialog(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setState) => AlertDialog(
+            title: Text('${LlmConfig.agentName(provider)} API Key'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: controller,
+                  decoration: const InputDecoration(
+                    hintText: 'Enter your API key',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final data = await Clipboard.getData(Clipboard.kTextPlain);
+                      if (data?.text != null) {
+                        controller.text = data!.text!;
+                        controller.selection = TextSelection.collapsed(
+                            offset: controller.text.length);
+                        setState(() {});
+                      }
+                    },
+                    icon: const Icon(Icons.paste, size: 18),
+                    label: const Text('Paste from Clipboard'),
+                  ),
+                ),
+                if (controller.text.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        controller.clear();
+                        setState(() {});
+                      },
+                      icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                      label: const Text('Remove Key', style: TextStyle(color: Colors.red)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  settings.setProviderApiKey(provider, controller.text.trim());
+                  Navigator.pop(context);
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showModelPicker(BuildContext context, SettingsProvider settings, LlmProvider provider) {
+    final models = LlmConfig.providerModels[provider] ?? [];
+    final currentModel = settings.getModel(provider);
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text('${LlmConfig.agentName(provider)} Model',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            ),
+            ...models.map((model) {
+              final isSelected = model == currentModel;
+              return ListTile(
+                title: Text(
+                  model,
+                  style: TextStyle(
+                      fontWeight: isSelected ? FontWeight.w600 : null),
+                ),
+                trailing: isSelected
+                    ? Icon(Icons.check, color: settings.theme.appBar)
+                    : null,
+                onTap: () {
+                  settings.setProviderModel(provider, model);
+                  Navigator.pop(context);
+                },
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showContextCountPicker(BuildContext context, SettingsProvider settings) {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Context Messages',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            ),
+            ...SettingsProvider.contextCounts.map((count) {
+              final isSelected = count == settings.llmContextCount;
+              return ListTile(
+                title: Text(
+                  '$count messages',
+                  style: TextStyle(
+                      fontWeight: isSelected ? FontWeight.w600 : null),
+                ),
+                trailing: isSelected
+                    ? Icon(Icons.check, color: settings.theme.appBar)
+                    : null,
+                onTap: () {
+                  settings.setLlmContextCount(count);
+                  Navigator.pop(context);
+                },
+              );
+            }),
           ],
         ),
       ),

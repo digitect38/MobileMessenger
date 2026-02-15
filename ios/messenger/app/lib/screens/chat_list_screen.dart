@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/llm_config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
 import '../services/websocket_service.dart';
@@ -129,10 +130,41 @@ class _ChatListScreenState extends State<ChatListScreen> {
               itemCount: chat.rooms.length,
               itemBuilder: (context, index) {
                 final room = chat.rooms[index];
-                // For 1-on-1, show other user's name
-                String subtitle = room.isGroup
-                    ? '${room.members.length} members'
-                    : 'Tap to chat';
+                final isAi = LlmConfig.isAiRoom(room.id);
+
+                String subtitle = isAi
+                    ? 'AI Assistant'
+                    : room.isGroup
+                        ? '${room.members.length} members'
+                        : 'Tap to chat';
+
+                final tile = ListTile(
+                  leading: isAi
+                      ? CircleAvatar(
+                          backgroundColor: Colors.deepPurple.shade100,
+                          child: const Icon(Icons.smart_toy, color: Colors.deepPurple),
+                        )
+                      : UserAvatar(
+                          userId: room.id,
+                          displayName: room.name,
+                        ),
+                  title: Text(
+                    room.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(subtitle),
+                  onTap: () {
+                    Navigator.of(context).pushNamed(
+                      '/chat',
+                      arguments: {
+                        'roomId': room.id,
+                        'roomName': room.name,
+                      },
+                    );
+                  },
+                );
+
+                if (isAi) return tile;
 
                 return Dismissible(
                   key: Key(room.id),
@@ -167,26 +199,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   onDismissed: (_) {
                     context.read<ChatProvider>().deleteRoom(room.id);
                   },
-                  child: ListTile(
-                    leading: UserAvatar(
-                      userId: room.id,
-                      displayName: room.name,
-                    ),
-                    title: Text(
-                      room.name,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(subtitle),
-                    onTap: () {
-                      Navigator.of(context).pushNamed(
-                        '/chat',
-                        arguments: {
-                          'roomId': room.id,
-                          'roomName': room.name,
-                        },
-                      );
-                    },
-                  ),
+                  child: tile,
                 );
               },
             ),

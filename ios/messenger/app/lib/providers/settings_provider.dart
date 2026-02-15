@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/llm_config.dart';
 
 class AppTheme {
   final String name;
@@ -27,10 +28,14 @@ class SettingsProvider extends ChangeNotifier {
   static const _fontFamilyKey = 'font_family';
   static const _fontSizeKey = 'font_size';
   static const _themeKey = 'theme';
+  static const _llmContextCountKey = 'llm_context_count';
 
   String _fontFamily = 'System Default';
   double _fontSize = 15.0;
   String _themeName = 'Magenta';
+  final Map<LlmProvider, String> _llmApiKeys = {};
+  final Map<LlmProvider, String> _llmModels = {};
+  int _llmContextCount = 10;
 
   String get fontFamily => _fontFamily;
   double get fontSize => _fontSize;
@@ -38,6 +43,21 @@ class SettingsProvider extends ChangeNotifier {
   AppTheme get theme => themes.firstWhere(
       (t) => t.name == _themeName,
       orElse: () => themes[0]);
+
+  int get llmContextCount => _llmContextCount;
+
+  List<LlmProvider> get configuredProviders =>
+      LlmProvider.values.where((p) => isProviderConfigured(p)).toList();
+
+  bool isProviderConfigured(LlmProvider provider) =>
+      (_llmApiKeys[provider] ?? '').isNotEmpty;
+
+  String getApiKey(LlmProvider provider) => _llmApiKeys[provider] ?? '';
+
+  String getModel(LlmProvider provider) =>
+      _llmModels[provider] ?? LlmConfig.defaultModel(provider);
+
+  static const contextCounts = [5, 10, 20, 30, 50];
 
   static const fontFamilies = [
     'System Default',
@@ -154,6 +174,32 @@ class SettingsProvider extends ChangeNotifier {
     _fontFamily = prefs.getString(_fontFamilyKey) ?? 'System Default';
     _fontSize = prefs.getDouble(_fontSizeKey) ?? 15.0;
     _themeName = prefs.getString(_themeKey) ?? 'Magenta';
+    _llmContextCount = prefs.getInt(_llmContextCountKey) ?? 10;
+
+    // Load per-provider API keys and models
+    for (final provider in LlmProvider.values) {
+      final key = prefs.getString('llm_api_key_${provider.name}') ?? '';
+      final model = prefs.getString('llm_model_${provider.name}') ?? '';
+      if (key.isNotEmpty) _llmApiKeys[provider] = key;
+      if (model.isNotEmpty) _llmModels[provider] = model;
+    }
+
+    // Migrate from old single-provider settings
+    final oldKey = prefs.getString('llm_api_key') ?? '';
+    if (oldKey.isNotEmpty && _llmApiKeys.isEmpty) {
+      final oldEnabled = prefs.getBool('llm_enabled') ?? false;
+      if (oldEnabled) {
+        final oldProviderIndex = prefs.getInt('llm_provider') ?? 0;
+        final oldProvider = LlmProvider.values[oldProviderIndex.clamp(0, LlmProvider.values.length - 1)];
+        final oldModel = prefs.getString('llm_model') ?? LlmConfig.defaultModel(oldProvider);
+        _llmApiKeys[oldProvider] = oldKey;
+        _llmModels[oldProvider] = oldModel;
+        // Persist migrated data
+        await prefs.setString('llm_api_key_${oldProvider.name}', oldKey);
+        await prefs.setString('llm_model_${oldProvider.name}', oldModel);
+      }
+    }
+
     notifyListeners();
   }
 
@@ -175,6 +221,31 @@ class SettingsProvider extends ChangeNotifier {
     _themeName = name;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_themeKey, name);
+    notifyListeners();
+  }
+
+  Future<void> setProviderApiKey(LlmProvider provider, String key) async {
+    if (key.isEmpty) {
+      _llmApiKeys.remove(provider);
+    } else {
+      _llmApiKeys[provider] = key;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('llm_api_key_${provider.name}', key);
+    notifyListeners();
+  }
+
+  Future<void> setProviderModel(LlmProvider provider, String model) async {
+    _llmModels[provider] = model;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('llm_model_${provider.name}', model);
+    notifyListeners();
+  }
+
+  Future<void> setLlmContextCount(int count) async {
+    _llmContextCount = count;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_llmContextCountKey, count);
     notifyListeners();
   }
 

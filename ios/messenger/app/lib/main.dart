@@ -44,16 +44,20 @@ class MessengerApp extends StatelessWidget {
             authService: authService,
           ),
         ),
-        ChangeNotifierProvider(
+        ChangeNotifierProvider.value(value: settingsProvider),
+        ChangeNotifierProxyProvider<SettingsProvider, ChatProvider>(
           create: (_) => ChatProvider(
             apiService: apiService,
             wsService: wsService,
           ),
+          update: (_, settings, chat) {
+            chat!.updateSettings(settings);
+            return chat;
+          },
         ),
         ChangeNotifierProvider(
           create: (_) => PresenceProvider(wsService: wsService),
         ),
-        ChangeNotifierProvider.value(value: settingsProvider),
       ],
       child: Consumer<SettingsProvider>(
         builder: (context, settings, _) {

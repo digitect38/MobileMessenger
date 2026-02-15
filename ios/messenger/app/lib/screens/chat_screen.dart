@@ -11,6 +11,7 @@ import 'package:chewie/chewie.dart';
 import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import '../config.dart';
+import '../models/llm_config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/presence_provider.dart';
@@ -154,28 +155,29 @@ class _ChatScreenState extends State<ChatScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(widget.roomName),
-            Consumer<PresenceProvider>(
-              builder: (context, presence, _) {
-                final typing = presence.getTypingUsers(widget.roomId);
-                final filtered =
-                    typing.where((id) => id != currentUserId).toList();
-                if (filtered.isEmpty) return const SizedBox.shrink();
-                final parts = filtered.map((id) {
-                  final name = presence.getUsername(id);
-                  final activity = presence.getActivity(id);
-                  if (name.isNotEmpty) {
-                    return '$name is $activity...';
-                  }
-                  return '$activity...';
-                }).toList();
-                final label = parts.join(', ');
-                return Text(
-                  label,
-                  style: TextStyle(
-                      fontSize: 12, color: Colors.white.withValues(alpha: 0.7)),
-                );
-              },
-            ),
+            if (!LlmConfig.isAiRoom(widget.roomId))
+              Consumer<PresenceProvider>(
+                builder: (context, presence, _) {
+                  final typing = presence.getTypingUsers(widget.roomId);
+                  final filtered =
+                      typing.where((id) => id != currentUserId).toList();
+                  if (filtered.isEmpty) return const SizedBox.shrink();
+                  final parts = filtered.map((id) {
+                    final name = presence.getUsername(id);
+                    final activity = presence.getActivity(id);
+                    if (name.isNotEmpty) {
+                      return '$name is $activity...';
+                    }
+                    return '$activity...';
+                  }).toList();
+                  final label = parts.join(', ');
+                  return Text(
+                    label,
+                    style: TextStyle(
+                        fontSize: 12, color: Colors.white.withValues(alpha: 0.7)),
+                  );
+                },
+              ),
           ],
         ),
       ),
@@ -201,7 +203,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   itemCount: messages.length,
                   itemBuilder: (context, index) {
                     final msg = messages[index];
-                    final isMe = msg.senderId == currentUserId;
+                    final isMe = msg.senderId == currentUserId || msg.senderId == 'me';
 
                     final appTheme = context.read<SettingsProvider>().theme;
                     return _MessageBubble(
@@ -219,6 +221,32 @@ class _ChatScreenState extends State<ChatScreen> {
               },
             ),
           ),
+          Consumer<ChatProvider>(
+            builder: (context, chat, _) {
+              if (!chat.isAiResponding) return const SizedBox.shrink();
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: context.read<SettingsProvider>().theme.appBar,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '${widget.roomName} is thinking...',
+                      style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
           _buildInputBar(),
         ],
       ),
@@ -226,6 +254,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildInputBar() {
+    final isAiChat = LlmConfig.isAiRoom(widget.roomId);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
@@ -241,10 +270,11 @@ class _ChatScreenState extends State<ChatScreen> {
       child: SafeArea(
         child: Row(
           children: [
-            IconButton(
-              icon: const Icon(Icons.attach_file, color: Colors.grey),
-              onPressed: _showAttachMenu,
-            ),
+            if (!isAiChat)
+              IconButton(
+                icon: const Icon(Icons.attach_file, color: Colors.grey),
+                onPressed: _showAttachMenu,
+              ),
             Expanded(
               child: TextField(
                 controller: _messageController,
