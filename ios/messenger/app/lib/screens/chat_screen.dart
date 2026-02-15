@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
@@ -441,94 +442,15 @@ class _MessageBubble extends StatelessWidget {
                 ),
                 useDollarSignsForLatex: true,
                 codeBuilder: (context, name, code, closed) {
-                  final isHtml = name.toLowerCase() == 'html' && closed;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1E1E1E),
-                          borderRadius: BorderRadius.only(
-                            topLeft: const Radius.circular(8),
-                            topRight: const Radius.circular(8),
-                            bottomLeft: Radius.circular(isHtml ? 0 : 8),
-                            bottomRight: Radius.circular(isHtml ? 0 : 8),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              name.isNotEmpty ? name : 'code',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                                fontFamily: 'monospace',
-                              ),
-                            ),
-                            if (isHtml)
-                              GestureDetector(
-                                onTap: () {
-                                  final html =
-                                      ArtifactExtractor.wrapInHtmlDocument(
-                                          body: code);
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => ArtifactPreviewScreen(
-                                        htmlContent: html,
-                                        title: 'HTML Preview',
-                                      ),
-                                    ),
-                                  );
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.green.withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(
-                                        color: Colors.green
-                                            .withValues(alpha: 0.5)),
-                                  ),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.play_arrow,
-                                          color: Colors.greenAccent, size: 16),
-                                      SizedBox(width: 4),
-                                      Text('Run',
-                                          style: TextStyle(
-                                              color: Colors.greenAccent,
-                                              fontSize: 12)),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      ClipRRect(
-                        borderRadius: BorderRadius.only(
-                          topLeft: Radius.circular(isHtml ? 0 : 8),
-                          topRight: Radius.circular(isHtml ? 0 : 8),
-                          bottomLeft: const Radius.circular(8),
-                          bottomRight: const Radius.circular(8),
-                        ),
-                        child: HighlightView(
-                          code,
-                          language: name.isNotEmpty ? name : 'plaintext',
-                          theme: atomOneDarkTheme,
-                          padding: const EdgeInsets.all(12),
-                          textStyle: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    ],
+                  final lang = name.trim().toLowerCase();
+                  final isHtml = lang == 'html' && closed;
+                  final highlightLang =
+                      lang.isNotEmpty ? lang : 'plaintext';
+                  return _CodeBlockWidget(
+                    code: code,
+                    language: lang,
+                    highlightLang: highlightLang,
+                    isHtml: isHtml,
                   );
                 },
               ),
@@ -543,6 +465,128 @@ class _MessageBubble extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _CodeBlockWidget extends StatefulWidget {
+  final String code;
+  final String language;
+  final String highlightLang;
+  final bool isHtml;
+
+  const _CodeBlockWidget({
+    required this.code,
+    required this.language,
+    required this.highlightLang,
+    required this.isHtml,
+  });
+
+  @override
+  State<_CodeBlockWidget> createState() => _CodeBlockWidgetState();
+}
+
+class _CodeBlockWidgetState extends State<_CodeBlockWidget> {
+  bool _copied = false;
+
+  void _copyCode() {
+    Clipboard.setData(ClipboardData(text: widget.code));
+    setState(() => _copied = true);
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: const BoxDecoration(
+            color: Color(0xFF1E1E1E),
+            borderRadius: BorderRadius.only(
+              topLeft: Radius.circular(8),
+              topRight: Radius.circular(8),
+            ),
+          ),
+          child: Row(
+            children: [
+              Text(
+                widget.language.isNotEmpty ? widget.language : 'code',
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  fontFamily: 'monospace',
+                ),
+              ),
+              const Spacer(),
+              if (widget.isHtml)
+                GestureDetector(
+                  onTap: () {
+                    final html = ArtifactExtractor.wrapInHtmlDocument(
+                        body: widget.code);
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => ArtifactPreviewScreen(
+                          htmlContent: html,
+                          title: 'HTML Preview',
+                        ),
+                      ),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.green.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                          color: Colors.green.withValues(alpha: 0.5)),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.play_arrow,
+                            color: Colors.greenAccent, size: 16),
+                        SizedBox(width: 4),
+                        Text('Run',
+                            style: TextStyle(
+                                color: Colors.greenAccent, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ),
+              if (widget.isHtml) const SizedBox(width: 8),
+              GestureDetector(
+                onTap: _copyCode,
+                child: Icon(
+                  _copied ? Icons.check : Icons.copy,
+                  color: _copied ? Colors.greenAccent : Colors.white70,
+                  size: 16,
+                ),
+              ),
+            ],
+          ),
+        ),
+        ClipRRect(
+          borderRadius: const BorderRadius.only(
+            bottomLeft: Radius.circular(8),
+            bottomRight: Radius.circular(8),
+          ),
+          child: HighlightView(
+            widget.code,
+            language: widget.highlightLang,
+            theme: atomOneDarkTheme,
+            padding: const EdgeInsets.all(12),
+            textStyle: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 13,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
