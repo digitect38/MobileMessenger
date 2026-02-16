@@ -254,6 +254,18 @@ func (s *Server) HandleArchiveMessages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{"deleted": deleted})
 }
 
+func (s *Server) HandleAIStatus(w http.ResponseWriter, r *http.Request) {
+	enabled := s.bot != nil
+	model := ""
+	if s.bot != nil {
+		model = s.bot.model
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"chatgpt_enabled": enabled,
+		"model":           model,
+	})
+}
+
 func (s *Server) HandleSearchUsers(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query().Get("q")
 	if query == "" {

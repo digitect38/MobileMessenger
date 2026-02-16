@@ -84,6 +84,9 @@ func (s *Server) setupRoutes() {
 	// Media download (public with filename)
 	s.router.HandleFunc("/api/media/{id}", s.HandleGetMedia).Methods("GET")
 
+	// AI status (public, no auth)
+	s.router.HandleFunc("/api/ai/status", s.HandleAIStatus).Methods("GET", "OPTIONS")
+
 	// Protected routes
 	api := s.router.PathPrefix("/api").Subrouter()
 	api.Use(s.AuthMiddleware)

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../config.dart';
 import '../models/llm_config.dart';
 import '../providers/settings_provider.dart';
 
@@ -116,18 +117,41 @@ class SettingsScreen extends StatelessWidget {
               ...LlmProvider.values.map((provider) {
                 final isConfigured = settings.isProviderConfigured(provider);
                 final isOllama = provider == LlmProvider.ollama;
+                final isServerProvided = provider == LlmProvider.openai && settings.serverChatGPTEnabled;
                 final apiKey = settings.getApiKey(provider);
-                final model = settings.getModel(provider);
+                final model = isServerProvided && settings.serverChatGPTModel.isNotEmpty
+                    ? settings.serverChatGPTModel
+                    : settings.getModel(provider);
                 return ExpansionTile(
                   leading: Icon(
                     isOllama ? Icons.computer : Icons.smart_toy,
                     color: isConfigured ? Colors.green : Colors.grey,
                   ),
-                  title: Text(LlmConfig.agentName(provider)),
+                  title: Row(
+                    children: [
+                      Text(LlmConfig.agentName(provider)),
+                      if (isServerProvided) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.blue.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Text(
+                            'Server',
+                            style: TextStyle(fontSize: 11, color: Colors.blue, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                   subtitle: Text(
-                    isConfigured
-                        ? model
-                        : 'Not configured',
+                    isServerProvided
+                        ? 'Server-provided ($model)'
+                        : isConfigured
+                            ? model
+                            : 'Not configured',
                     style: TextStyle(
                       color: isConfigured ? null : Colors.grey,
                       fontSize: 13,
@@ -137,6 +161,12 @@ class SettingsScreen extends StatelessWidget {
                       ? const Icon(Icons.check_circle, color: Colors.green, size: 20)
                       : null,
                   children: [
+                    if (isServerProvided)
+                      const ListTile(
+                        leading: Icon(Icons.cloud_done, color: Colors.blue),
+                        title: Text('Server-provided'),
+                        subtitle: Text('ChatGPT is handled by the server. Your API key below is optional (fallback).'),
+                      ),
                     if (isOllama)
                       ListTile(
                         leading: const Icon(Icons.link),
@@ -149,7 +179,7 @@ class SettingsScreen extends StatelessWidget {
                     else
                       ListTile(
                         leading: const Icon(Icons.key),
-                        title: const Text('API Key'),
+                        title: Text(isServerProvided ? 'API Key (optional fallback)' : 'API Key'),
                         subtitle: Text(apiKey.isEmpty
                             ? 'Not set'
                             : '\u2022' * 8 + apiKey.substring(
@@ -181,6 +211,72 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('Context Messages'),
                 subtitle: Text('${settings.llmContextCount} messages'),
                 onTap: () => _showContextCountPicker(context, settings),
+              ),
+              const Divider(),
+              const _SectionHeader('Web Search'),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.orange.withValues(alpha: 0.2)),
+                  ),
+                  child: const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.travel_explore, size: 18, color: Colors.orange),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Enable AI agents to search the web for real-time information. '
+                          'Requires a Google Custom Search API key and Search Engine ID.',
+                          style: TextStyle(fontSize: 12.5, color: Colors.orange),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: Icon(
+                  Icons.travel_explore,
+                  color: settings.isWebSearchEnabled ? Colors.green : Colors.grey,
+                ),
+                title: const Text('Web Search'),
+                subtitle: Text(settings.isWebSearchEnabled
+                    ? 'Enabled'
+                    : 'Not configured'),
+                trailing: settings.isWebSearchEnabled
+                    ? const Icon(Icons.check_circle, color: Colors.green, size: 20)
+                    : null,
+              ),
+              ListTile(
+                leading: const Icon(Icons.key),
+                title: const Text('Google API Key'),
+                subtitle: Text(settings.searchApiKey.isEmpty
+                    ? 'Not set'
+                    : '\u2022' * 8 + settings.searchApiKey.substring(
+                        (settings.searchApiKey.length - 4).clamp(0, settings.searchApiKey.length))),
+                onTap: () => _showSearchApiKeyDialog(context, settings),
+              ),
+              ListTile(
+                leading: const Icon(Icons.search),
+                title: const Text('Search Engine ID'),
+                subtitle: Text(settings.searchEngineId.isEmpty
+                    ? 'Not set'
+                    : settings.searchEngineId),
+                onTap: () => _showSearchEngineIdDialog(context, settings),
+              ),
+              ListTile(
+                leading: const Icon(Icons.open_in_new),
+                title: const Text('Setup Guide'),
+                subtitle: const Text('Create a Programmable Search Engine'),
+                onTap: () => launchUrl(
+                  Uri.parse('https://programmablesearchengine.google.com/'),
+                  mode: LaunchMode.externalApplication,
+                ),
               ),
               const Divider(),
               const _SectionHeader('Preview'),
@@ -289,17 +385,24 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  static String get _ollamaDefaultEndpoint {
+    final serverHost = Uri.parse(AppConfig.baseUrl).host;
+    return 'http://$serverHost:11434';
+  }
+
   void _showOllamaEndpointDialog(BuildContext context, SettingsProvider settings) {
-    final controller = TextEditingController(text: settings.ollamaEndpoint);
+    final controller = TextEditingController(
+      text: settings.ollamaEndpoint.isEmpty ? _ollamaDefaultEndpoint : settings.ollamaEndpoint,
+    );
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Ollama Endpoint'),
         content: TextField(
           controller: controller,
-          decoration: const InputDecoration(
-            hintText: 'http://localhost:11434',
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            hintText: _ollamaDefaultEndpoint,
+            border: const OutlineInputBorder(),
           ),
           keyboardType: TextInputType.url,
         ),
@@ -308,6 +411,14 @@ class SettingsScreen extends StatelessWidget {
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
+          if (settings.ollamaEndpoint.isNotEmpty)
+            TextButton(
+              onPressed: () {
+                settings.setOllamaEndpoint('');
+                Navigator.pop(context);
+              },
+              child: const Text('Remove', style: TextStyle(color: Colors.red)),
+            ),
           TextButton(
             onPressed: () {
               settings.setOllamaEndpoint(controller.text.trim());
@@ -418,6 +529,10 @@ class SettingsScreen extends StatelessWidget {
                     : null,
                 onTap: () {
                   settings.setProviderModel(provider, model);
+                  // Auto-set Ollama endpoint if not configured
+                  if (provider == LlmProvider.ollama && settings.ollamaEndpoint.isEmpty) {
+                    settings.setOllamaEndpoint(_ollamaDefaultEndpoint);
+                  }
                   Navigator.pop(context);
                 },
               );
@@ -457,6 +572,144 @@ class SettingsScreen extends StatelessWidget {
                 },
               );
             }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showSearchApiKeyDialog(BuildContext context, SettingsProvider settings) {
+    final controller = TextEditingController(text: settings.searchApiKey);
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Google API Key'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                decoration: const InputDecoration(
+                  hintText: 'Enter your Google API key',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final data = await Clipboard.getData(Clipboard.kTextPlain);
+                    if (data?.text != null) {
+                      controller.text = data!.text!;
+                      controller.selection = TextSelection.collapsed(
+                          offset: controller.text.length);
+                      setState(() {});
+                    }
+                  },
+                  icon: const Icon(Icons.paste, size: 18),
+                  label: const Text('Paste from Clipboard'),
+                ),
+              ),
+              if (controller.text.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton.icon(
+                    onPressed: () {
+                      controller.clear();
+                      setState(() {});
+                    },
+                    icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                    label: const Text('Remove Key', style: TextStyle(color: Colors.red)),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () {
+                settings.setSearchApiKey(controller.text.trim());
+                Navigator.pop(context);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showSearchEngineIdDialog(BuildContext context, SettingsProvider settings) {
+    final controller = TextEditingController(text: settings.searchEngineId);
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Search Engine ID'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                decoration: const InputDecoration(
+                  hintText: 'e.g. a1b2c3d4e5f6g7h8i',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final data = await Clipboard.getData(Clipboard.kTextPlain);
+                    if (data?.text != null) {
+                      controller.text = data!.text!;
+                      controller.selection = TextSelection.collapsed(
+                          offset: controller.text.length);
+                      setState(() {});
+                    }
+                  },
+                  icon: const Icon(Icons.paste, size: 18),
+                  label: const Text('Paste from Clipboard'),
+                ),
+              ),
+              if (controller.text.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton.icon(
+                    onPressed: () {
+                      controller.clear();
+                      setState(() {});
+                    },
+                    icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                    label: const Text('Remove', style: TextStyle(color: Colors.red)),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () {
+                settings.setSearchEngineId(controller.text.trim());
+                Navigator.pop(context);
+              },
+              child: const Text('Save'),
+            ),
           ],
         ),
       ),

@@ -27,18 +27,12 @@ type Bot struct {
 }
 
 func NewBot(s *Server) (*Bot, error) {
-	// Find or create the bot user
-	user, err := s.db.GetUserByUsername("chatgpt")
+	// Use the "ai-openai" system user created by EnsureAIUsers
+	user, err := s.db.GetUserByID("ai-openai")
 	if err != nil {
-		// User doesn't exist, create it
-		user, err = s.db.CreateUser("chatgpt", "!bot-no-login!", "ChatGPT")
-		if err != nil {
-			return nil, fmt.Errorf("failed to create bot user: %w", err)
-		}
-		log.Printf("Created bot user: %s (%s)", user.Username, user.ID)
-	} else {
-		log.Printf("Reusing existing bot user: %s (%s)", user.Username, user.ID)
+		return nil, fmt.Errorf("failed to find ai-openai user: %w", err)
 	}
+	log.Printf("Bot using AI user: %s (%s)", user.Username, user.ID)
 
 	return &Bot{
 		userID: user.ID,

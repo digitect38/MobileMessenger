@@ -36,7 +36,11 @@ class SettingsProvider extends ChangeNotifier {
   final Map<LlmProvider, String> _llmApiKeys = {};
   final Map<LlmProvider, String> _llmModels = {};
   int _llmContextCount = 10;
-  String _ollamaEndpoint = 'http://localhost:11434';
+  String _ollamaEndpoint = '';
+  String _searchApiKey = '';
+  String _searchEngineId = '';
+  bool _serverChatGPTEnabled = false;
+  String _serverChatGPTModel = '';
 
   String get fontFamily => _fontFamily;
   double get fontSize => _fontSize;
@@ -47,11 +51,19 @@ class SettingsProvider extends ChangeNotifier {
 
   int get llmContextCount => _llmContextCount;
   String get ollamaEndpoint => _ollamaEndpoint;
+  String get searchApiKey => _searchApiKey;
+  String get searchEngineId => _searchEngineId;
+  bool get isWebSearchEnabled => _searchApiKey.isNotEmpty && _searchEngineId.isNotEmpty;
+  bool get serverChatGPTEnabled => _serverChatGPTEnabled;
+  String get serverChatGPTModel => _serverChatGPTModel;
 
   List<LlmProvider> get configuredProviders =>
       LlmProvider.values.where((p) => isProviderConfigured(p)).toList();
 
   bool isProviderConfigured(LlmProvider provider) {
+    if (provider == LlmProvider.openai && _serverChatGPTEnabled) {
+      return true;
+    }
     if (provider == LlmProvider.ollama) {
       return _ollamaEndpoint.isNotEmpty;
     }
@@ -182,7 +194,9 @@ class SettingsProvider extends ChangeNotifier {
     _themeName = prefs.getString(_themeKey) ?? 'Magenta';
     _llmContextCount = prefs.getInt(_llmContextCountKey) ?? 10;
 
-    _ollamaEndpoint = prefs.getString('ollama_endpoint') ?? 'http://localhost:11434';
+    _ollamaEndpoint = prefs.getString('ollama_endpoint') ?? '';
+    _searchApiKey = prefs.getString('search_api_key') ?? '';
+    _searchEngineId = prefs.getString('search_engine_id') ?? '';
 
     // Load per-provider API keys and models
     for (final provider in LlmProvider.values) {
@@ -254,6 +268,26 @@ class SettingsProvider extends ChangeNotifier {
     _ollamaEndpoint = endpoint;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('ollama_endpoint', endpoint);
+    notifyListeners();
+  }
+
+  Future<void> setSearchApiKey(String key) async {
+    _searchApiKey = key;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('search_api_key', key);
+    notifyListeners();
+  }
+
+  Future<void> setSearchEngineId(String id) async {
+    _searchEngineId = id;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('search_engine_id', id);
+    notifyListeners();
+  }
+
+  void setServerChatGPTStatus(bool enabled, String model) {
+    _serverChatGPTEnabled = enabled;
+    _serverChatGPTModel = model;
     notifyListeners();
   }
 

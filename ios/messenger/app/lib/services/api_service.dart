@@ -48,6 +48,19 @@ class ApiService {
     throw ApiException(jsonDecode(res.body)['error'] ?? 'Login failed');
   }
 
+  // AI status
+
+  Future<Map<String, dynamic>> getAIStatus() async {
+    final res = await http.get(
+      Uri.parse('${AppConfig.apiUrl}/ai/status'),
+      headers: _headers,
+    );
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body);
+    }
+    return {'chatgpt_enabled': false, 'model': ''};
+  }
+
   // Rooms
 
   Future<List<ChatRoom>> getRooms() async {
