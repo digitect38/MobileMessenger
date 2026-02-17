@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../models/llm_config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
+import '../providers/room_provider.dart';
 import '../services/websocket_service.dart';
 import '../providers/presence_provider.dart';
 import '../widgets/user_avatar.dart';
@@ -101,13 +102,14 @@ class _ChatListScreenState extends State<ChatListScreen> {
         onPressed: _navigateToNewChat,
         child: const Icon(Icons.chat),
       ),
-      body: Consumer<ChatProvider>(
-        builder: (context, chat, _) {
-          if (chat.isLoading && chat.rooms.isEmpty) {
+      body: Consumer<RoomProvider>(
+        builder: (context, roomProvider, _) {
+          final rooms = roomProvider.rooms;
+          if (roomProvider.isLoading && rooms.isEmpty) {
             return const Center(child: CircularProgressIndicator());
           }
 
-          if (chat.rooms.isEmpty) {
+          if (rooms.isEmpty) {
             return const Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -125,11 +127,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
           }
 
           return RefreshIndicator(
-            onRefresh: chat.loadRooms,
+            onRefresh: () => context.read<ChatProvider>().loadRooms(),
             child: ListView.builder(
-              itemCount: chat.rooms.length,
+              itemCount: rooms.length,
               itemBuilder: (context, index) {
-                final room = chat.rooms[index];
+                final room = rooms[index];
                 final isAi = LlmConfig.isAiRoom(room.id);
 
                 String subtitle = isAi
@@ -164,7 +166,12 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   },
                 );
 
-                if (isAi) return tile;
+                if (isAi) {
+                  return KeyedSubtree(
+                    key: ValueKey(room.id),
+                    child: tile,
+                  );
+                }
 
                 return Dismissible(
                   key: Key(room.id),

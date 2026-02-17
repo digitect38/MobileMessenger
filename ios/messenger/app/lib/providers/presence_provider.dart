@@ -32,12 +32,6 @@ class PresenceProvider extends ChangeNotifier {
   void startListening() {
     _wsSub?.cancel();
     _wsSub = wsService.messages.listen(_handleWSMessage);
-
-    // Clean up stale typing indicators every 3 seconds
-    _cleanupTimer?.cancel();
-    _cleanupTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      _cleanStaleTyping();
-    });
   }
 
   void stopListening() {
@@ -63,8 +57,19 @@ class PresenceProvider extends ChangeNotifier {
       _userActivity[userId] = activity.isNotEmpty ? activity : 'typing';
       _typingUsers.putIfAbsent(roomId, () => {});
       _typingUsers[roomId]![userId] = DateTime.now();
+      _ensureCleanupTimer();
       notifyListeners();
     }
+  }
+
+  void _ensureCleanupTimer() {
+    _cleanupTimer ??= Timer.periodic(const Duration(seconds: 3), (_) {
+      _cleanStaleTyping();
+      if (_typingUsers.values.every((m) => m.isEmpty)) {
+        _cleanupTimer?.cancel();
+        _cleanupTimer = null;
+      }
+    });
   }
 
   void _cleanStaleTyping() {

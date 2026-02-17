@@ -24,18 +24,8 @@ class ChatProvider extends ChangeNotifier {
     required this.wsService,
     required this.roomProvider,
     required this.aiChatProvider,
-  }) {
-    // Forward notifications from sub-providers
-    roomProvider.addListener(_onSubProviderChanged);
-    aiChatProvider.addListener(_onSubProviderChanged);
-  }
+  });
 
-  void _onSubProviderChanged() {
-    notifyListeners();
-  }
-
-  List<ChatRoom> get rooms => roomProvider.rooms;
-  bool get isLoading => roomProvider.isLoading;
   bool get isAiResponding => aiChatProvider.isAiResponding;
 
   List<Message> getMessages(String roomId) => _messages[roomId] ?? [];
@@ -43,7 +33,6 @@ class ChatProvider extends ChangeNotifier {
   void updateSettings(SettingsProvider settings) {
     roomProvider.updateSettings(settings);
     aiChatProvider.updateSettings(settings);
-    notifyListeners();
   }
 
   Future<void> fetchAIStatus() => roomProvider.fetchAIStatus();
@@ -247,8 +236,6 @@ class ChatProvider extends ChangeNotifier {
 
   @override
   void dispose() {
-    roomProvider.removeListener(_onSubProviderChanged);
-    aiChatProvider.removeListener(_onSubProviderChanged);
     stopListening();
     super.dispose();
   }

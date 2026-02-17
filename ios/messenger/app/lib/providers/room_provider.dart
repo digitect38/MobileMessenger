@@ -9,6 +9,7 @@ class RoomProvider extends ChangeNotifier {
   SettingsProvider? _settingsProvider;
 
   List<ChatRoom> _rooms = [];
+  List<ChatRoom>? _cachedRooms;
   final Map<LlmProvider, String> _aiServerRoomIds = {};
   bool _isLoading = false;
   bool _serverChatGPTEnabled = false;
@@ -21,12 +22,15 @@ class RoomProvider extends ChangeNotifier {
   Map<LlmProvider, String> get aiServerRoomIds => _aiServerRoomIds;
 
   List<ChatRoom> get rooms {
-    final aiRooms = _buildAiRooms();
-    return [...aiRooms, ..._rooms];
+    _cachedRooms ??= [..._buildAiRooms(), ..._rooms];
+    return _cachedRooms!;
   }
+
+  void _invalidateCache() => _cachedRooms = null;
 
   void updateSettings(SettingsProvider settings) {
     _settingsProvider = settings;
+    _invalidateCache();
     notifyListeners();
   }
 
@@ -57,6 +61,7 @@ class RoomProvider extends ChangeNotifier {
       if (_serverChatGPTEnabled) {
         await ensureAIServerRoom(LlmProvider.openai);
       }
+      _invalidateCache();
       notifyListeners();
     } catch (e) {
       debugPrint('[AI Status] Error: $e');
@@ -65,6 +70,7 @@ class RoomProvider extends ChangeNotifier {
 
   Future<void> loadRooms() async {
     _isLoading = true;
+    _invalidateCache();
     notifyListeners();
 
     try {
@@ -74,6 +80,7 @@ class RoomProvider extends ChangeNotifier {
     await fetchAIStatus();
 
     _isLoading = false;
+    _invalidateCache();
     notifyListeners();
   }
 
@@ -103,6 +110,7 @@ class RoomProvider extends ChangeNotifier {
         members: members,
       );
       _rooms.insert(0, room);
+      _invalidateCache();
       notifyListeners();
       return room;
     } catch (_) {
@@ -122,6 +130,7 @@ class RoomProvider extends ChangeNotifier {
           _aiServerRoomIds.remove(provider);
         }
       }
+      _invalidateCache();
       notifyListeners();
       return true;
     }
@@ -129,6 +138,7 @@ class RoomProvider extends ChangeNotifier {
     try {
       await apiService.deleteRoom(roomId);
       _rooms.removeWhere((r) => r.id == roomId);
+      _invalidateCache();
       notifyListeners();
       return true;
     } catch (_) {

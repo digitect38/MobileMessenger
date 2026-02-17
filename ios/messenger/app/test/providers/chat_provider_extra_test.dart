@@ -5,7 +5,6 @@ import 'package:messenger_app/providers/room_provider.dart';
 import 'package:messenger_app/providers/ai_chat_provider.dart';
 import 'package:messenger_app/models/chat_room.dart';
 import 'package:messenger_app/models/message.dart';
-import 'package:messenger_app/models/llm_config.dart';
 import '../helpers/mocks.dart';
 
 void main() {
@@ -188,10 +187,12 @@ void main() {
     });
   });
 
-  group('sub-provider notification forwarding', () {
-    test('notifies when roomProvider changes', () async {
-      int count = 0;
-      provider.addListener(() => count++);
+  group('sub-provider independence', () {
+    test('roomProvider notifies independently (not via ChatProvider)', () async {
+      int chatCount = 0;
+      int roomCount = 0;
+      provider.addListener(() => chatCount++);
+      roomProvider.addListener(() => roomCount++);
 
       when(() => mockApi.getRooms()).thenAnswer((_) async => []);
       when(() => mockApi.getAIStatus()).thenAnswer((_) async => {
@@ -201,16 +202,20 @@ void main() {
 
       await roomProvider.loadRooms();
 
-      expect(count, greaterThan(0));
+      expect(chatCount, 0);
+      expect(roomCount, greaterThan(0));
     });
 
-    test('notifies when aiChatProvider changes', () {
-      int count = 0;
-      provider.addListener(() => count++);
+    test('aiChatProvider notifies independently (not via ChatProvider)', () {
+      int chatCount = 0;
+      int aiCount = 0;
+      provider.addListener(() => chatCount++);
+      aiChatProvider.addListener(() => aiCount++);
 
       aiChatProvider.setAiResponding(true);
 
-      expect(count, greaterThan(0));
+      expect(chatCount, 0);
+      expect(aiCount, greaterThan(0));
     });
   });
 

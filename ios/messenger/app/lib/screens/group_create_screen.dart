@@ -28,11 +28,14 @@ class _GroupCreateScreenState extends State<GroupCreateScreen> {
 
   Future<void> _searchUsers(String query) async {
     if (query.length < 2) {
-      setState(() => _searchResults = []);
+      setState(() {
+        _searchResults = [];
+        _isSearching = false;
+      });
       return;
     }
 
-    setState(() => _isSearching = true);
+    setState(() { _searchResults = []; _isSearching = true; });
     try {
       final results = await context.read<IApiService>().searchUsers(query);
       setState(() {
@@ -40,9 +43,11 @@ class _GroupCreateScreenState extends State<GroupCreateScreen> {
             .where(
                 (u) => !_selectedUsers.any((selected) => selected.id == u.id))
             .toList();
+        _isSearching = false;
       });
-    } catch (_) {}
-    setState(() => _isSearching = false);
+    } catch (_) {
+      setState(() => _isSearching = false);
+    }
   }
 
   void _toggleUser(User user) {

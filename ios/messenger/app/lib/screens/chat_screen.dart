@@ -13,6 +13,7 @@ import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import '../config.dart';
 import '../models/llm_config.dart';
+import '../models/message.dart';
 import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/presence_provider.dart';
@@ -243,10 +244,9 @@ class _ChatScreenState extends State<ChatScreen> {
       body: Column(
         children: [
           Expanded(
-            child: Consumer<ChatProvider>(
-              builder: (context, chat, _) {
-                final messages = chat.getMessages(widget.roomId);
-
+            child: Selector<ChatProvider, List<Message>>(
+              selector: (_, chat) => chat.getMessages(widget.roomId),
+              builder: (context, messages, _) {
                 if (messages.isEmpty) {
                   return const Center(
                     child: Text('No messages yet. Say hello!',
@@ -254,6 +254,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   );
                 }
 
+                final appTheme = context.read<SettingsProvider>().theme;
                 return ListView.builder(
                   controller: _scrollController,
                   reverse: true,
@@ -264,25 +265,28 @@ class _ChatScreenState extends State<ChatScreen> {
                     final msg = messages[index];
                     final isMe = msg.senderId == currentUserId || msg.senderId == 'me';
 
-                    final appTheme = context.read<SettingsProvider>().theme;
-                    return _MessageBubble(
-                      content: msg.content,
-                      mediaUrl: msg.mediaUrl,
-                      senderName: msg.senderName,
-                      time: DateFormat.Hm().format(msg.createdAt.toLocal()),
-                      isMe: isMe,
-                      myBubbleColor: appTheme.myBubble,
-                      otherBubbleColor: appTheme.otherBubble,
-                      isDark: appTheme.brightness == Brightness.dark,
+                    return RepaintBoundary(
+                      key: ValueKey(msg.id),
+                      child: _MessageBubble(
+                        content: msg.content,
+                        mediaUrl: msg.mediaUrl,
+                        senderName: msg.senderName,
+                        time: DateFormat.Hm().format(msg.createdAt.toLocal()),
+                        isMe: isMe,
+                        myBubbleColor: appTheme.myBubble,
+                        otherBubbleColor: appTheme.otherBubble,
+                        isDark: appTheme.brightness == Brightness.dark,
+                      ),
                     );
                   },
                 );
               },
             ),
           ),
-          Consumer<ChatProvider>(
-            builder: (context, chat, _) {
-              if (!chat.isAiResponding) return const SizedBox.shrink();
+          Selector<ChatProvider, bool>(
+            selector: (_, chat) => chat.isAiResponding,
+            builder: (context, isResponding, _) {
+              if (!isResponding) return const SizedBox.shrink();
               return Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,

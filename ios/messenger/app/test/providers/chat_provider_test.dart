@@ -60,8 +60,8 @@ void main() {
 
       await provider.loadRooms();
 
-      expect(provider.rooms.length, 1);
-      expect(provider.rooms[0].name, 'Test');
+      expect(roomProvider.rooms.length, 1);
+      expect(roomProvider.rooms[0].name, 'Test');
     });
   });
 

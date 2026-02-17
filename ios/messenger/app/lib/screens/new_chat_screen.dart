@@ -25,11 +25,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
 
   Future<void> _search(String query) async {
     if (query.length < 2) {
-      setState(() => _results = []);
+      setState(() {
+        _results = [];
+        _isSearching = false;
+      });
       return;
     }
 
-    setState(() => _isSearching = true);
+    setState(() { _results = []; _isSearching = true; });
     try {
       _results = await context.read<IApiService>().searchUsers(query);
     } catch (_) {}
