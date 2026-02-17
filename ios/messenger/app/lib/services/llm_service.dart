@@ -465,7 +465,7 @@ class LlmService implements ILlmService {
   Future<String> createVideo({
     required String apiKey,
     required String prompt,
-    int seconds = 5,
+    int seconds = 4,
     String size = '1280x720',
   }) async {
     final request = http.MultipartRequest(
