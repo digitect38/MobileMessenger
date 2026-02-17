@@ -30,7 +30,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     setState(() => _isUploading = true);
     try {
-      final mediaUrl = await context.read<ApiService>().uploadFile(picked.path);
+      final mediaUrl = await context.read<IApiService>().uploadFile(picked.path);
       await context.read<AuthProvider>().updateAvatar(mediaUrl);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -128,7 +128,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(height: 24),
               ElevatedButton.icon(
                 onPressed: () async {
-                  context.read<WebSocketService>().disconnect();
+                  context.read<IWebSocketService>().disconnect();
                   context.read<ChatProvider>().stopListening();
                   context.read<PresenceProvider>().stopListening();
                   await auth.logout();

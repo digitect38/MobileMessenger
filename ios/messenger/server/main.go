@@ -9,11 +9,11 @@ import (
 
 type Server struct {
 	config *Config
-	db     *Database
-	rmq    *RabbitMQ
+	db     Store
+	rmq    MessageBroker
 	hub    *Hub
 	router *mux.Router
-	bot    *Bot
+	bot    AIBot
 }
 
 func main() {

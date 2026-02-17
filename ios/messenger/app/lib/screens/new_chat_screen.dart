@@ -31,7 +31,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
 
     setState(() => _isSearching = true);
     try {
-      _results = await context.read<ApiService>().searchUsers(query);
+      _results = await context.read<IApiService>().searchUsers(query);
     } catch (_) {}
     setState(() => _isSearching = false);
   }

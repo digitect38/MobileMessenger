@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -258,8 +259,9 @@ func (s *Server) HandleAIStatus(w http.ResponseWriter, r *http.Request) {
 	enabled := s.bot != nil
 	model := ""
 	if s.bot != nil {
-		model = s.bot.model
+		model = s.bot.Model()
 	}
+	log.Printf("AI status request: chatgpt_enabled=%v model=%s", enabled, model)
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"chatgpt_enabled": enabled,
 		"model":           model,

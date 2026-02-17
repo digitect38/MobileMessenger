@@ -280,7 +280,7 @@ func (s *Server) handleChatMessage(client *Client, msg WSMessage) {
 	}
 
 	// Trigger bot reply if bot is active and is a member of this room
-	if s.bot != nil && s.db.IsRoomMember(msg.RoomID, s.bot.userID) {
+	if s.bot != nil && s.db.IsRoomMember(msg.RoomID, s.bot.UserID()) {
 		go s.bot.HandleMessage(msg.RoomID, client.userID, msg.Content, msg.MediaURL)
 	}
 }

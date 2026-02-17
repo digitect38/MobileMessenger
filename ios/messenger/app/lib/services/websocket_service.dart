@@ -8,7 +8,18 @@ typedef WSMessageHandler = void Function(Map<String, dynamic> message);
 
 enum ConnectionStatus { disconnected, connecting, connected }
 
-class WebSocketService extends ChangeNotifier {
+abstract class IWebSocketService extends ChangeNotifier {
+  Stream<Map<String, dynamic>> get messages;
+  ConnectionStatus get status;
+  void connect(String token);
+  void send(Map<String, dynamic> message);
+  void sendChatMessage(String roomId, String content, {String? mediaUrl});
+  void sendTyping(String roomId);
+  void sendReadReceipt(String roomId, String messageId);
+  void disconnect();
+}
+
+class WebSocketService extends IWebSocketService {
   WebSocketChannel? _channel;
   final _messageController = StreamController<Map<String, dynamic>>.broadcast();
   Timer? _reconnectTimer;
@@ -16,7 +27,9 @@ class WebSocketService extends ChangeNotifier {
   bool _disposed = false;
   ConnectionStatus _status = ConnectionStatus.disconnected;
 
+  @override
   Stream<Map<String, dynamic>> get messages => _messageController.stream;
+  @override
   ConnectionStatus get status => _status;
 
   void _setStatus(ConnectionStatus s) {
@@ -26,6 +39,7 @@ class WebSocketService extends ChangeNotifier {
     }
   }
 
+  @override
   void connect(String token) {
     _token = token;
     _doConnect();
@@ -38,6 +52,14 @@ class WebSocketService extends ChangeNotifier {
     try {
       final uri = Uri.parse('${AppConfig.wsUrl}?token=$_token');
       _channel = WebSocketChannel.connect(uri);
+
+      // Handle async connection errors via .ready (prevents unhandled SocketException)
+      _channel!.ready.then((_) {
+        _setStatus(ConnectionStatus.connected);
+      }).catchError((_) {
+        _setStatus(ConnectionStatus.disconnected);
+        _scheduleReconnect();
+      });
 
       _channel!.stream.listen(
         (data) {
@@ -68,12 +90,14 @@ class WebSocketService extends ChangeNotifier {
     _reconnectTimer = Timer(const Duration(seconds: 3), _doConnect);
   }
 
+  @override
   void send(Map<String, dynamic> message) {
     if (_channel != null) {
       _channel!.sink.add(jsonEncode(message));
     }
   }
 
+  @override
   void sendChatMessage(String roomId, String content, {String? mediaUrl}) {
     send({
       'type': 'chat_message',
@@ -83,6 +107,7 @@ class WebSocketService extends ChangeNotifier {
     });
   }
 
+  @override
   void sendTyping(String roomId) {
     send({
       'type': 'typing',
@@ -90,6 +115,7 @@ class WebSocketService extends ChangeNotifier {
     });
   }
 
+  @override
   void sendReadReceipt(String roomId, String messageId) {
     send({
       'type': 'read_receipt',
@@ -98,6 +124,7 @@ class WebSocketService extends ChangeNotifier {
     });
   }
 
+  @override
   void disconnect() {
     _reconnectTimer?.cancel();
     _channel?.sink.close();

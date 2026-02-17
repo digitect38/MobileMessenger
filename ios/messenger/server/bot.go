@@ -19,15 +19,263 @@ import (
 	"github.com/google/uuid"
 )
 
+// httpOpenAIClient implements OpenAIClient using real HTTP calls.
+type httpOpenAIClient struct {
+	key string
+}
+
+func (c *httpOpenAIClient) ChatCompletion(messages []openAIChatMessage, model string) (string, error) {
+	reqBody := openAIRequest{
+		Model:    model,
+		Messages: messages,
+	}
+
+	jsonData, err := json.Marshal(reqBody)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal request: %w", err)
+	}
+
+	req, err := http.NewRequest("POST", "https://api.openai.com/v1/chat/completions", bytes.NewReader(jsonData))
+	if err != nil {
+		return "", fmt.Errorf("failed to create request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.key)
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("failed to read response: %w", err)
+	}
+
+	var result openAIResponse
+	if err := json.Unmarshal(body, &result); err != nil {
+		return "", fmt.Errorf("failed to parse response: %w", err)
+	}
+
+	if result.Error != nil {
+		return "", fmt.Errorf("API error: %s", result.Error.Message)
+	}
+
+	if len(result.Choices) == 0 {
+		return "", fmt.Errorf("no choices in response")
+	}
+
+	return result.Choices[0].Message.Content, nil
+}
+
+func (c *httpOpenAIClient) GenerateImage(prompt string) ([]byte, error) {
+	reqBody := imageGenRequest{
+		Model:  "gpt-image-1",
+		Prompt: prompt,
+		N:      1,
+		Size:   "1024x1024",
+	}
+
+	jsonData, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal request: %w", err)
+	}
+
+	req, err := http.NewRequest("POST", "https://api.openai.com/v1/images/generations", bytes.NewReader(jsonData))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.key)
+
+	client := &http.Client{Timeout: 120 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response: %w", err)
+	}
+
+	var result imageGenResponse
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, fmt.Errorf("failed to parse response: %w", err)
+	}
+
+	if result.Error != nil {
+		return nil, fmt.Errorf("API error: %s", result.Error.Message)
+	}
+
+	if len(result.Data) == 0 {
+		return nil, fmt.Errorf("no image data in response")
+	}
+
+	// Decode base64 image
+	if result.Data[0].B64JSON != "" {
+		imgData, err := base64.StdEncoding.DecodeString(result.Data[0].B64JSON)
+		if err != nil {
+			return nil, fmt.Errorf("failed to decode base64 image: %w", err)
+		}
+		return imgData, nil
+	}
+
+	// Fallback: download from URL
+	if result.Data[0].URL != "" {
+		imgResp, err := http.Get(result.Data[0].URL)
+		if err != nil {
+			return nil, fmt.Errorf("failed to download image: %w", err)
+		}
+		defer imgResp.Body.Close()
+		return io.ReadAll(imgResp.Body)
+	}
+
+	return nil, fmt.Errorf("no image data or URL in response")
+}
+
+func (c *httpOpenAIClient) GenerateVideo(prompt string) ([]byte, error) {
+	// Step 1: Create video generation job via multipart/form-data
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	writer.WriteField("model", "sora-2")
+	writer.WriteField("prompt", prompt)
+	writer.WriteField("seconds", "4")
+	writer.WriteField("size", "1280x720")
+	writer.Close()
+
+	req, err := http.NewRequest("POST", "https://api.openai.com/v1/videos", body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+c.key)
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response: %w", err)
+	}
+
+	// Check content type - if it's not JSON, the API returned an error page
+	ct := resp.Header.Get("Content-Type")
+	mediaType, _, _ := mime.ParseMediaType(ct)
+	if mediaType != "application/json" {
+		return nil, fmt.Errorf("unexpected response (status %d): %s", resp.StatusCode, string(respBody[:min(len(respBody), 200)]))
+	}
+
+	var createResp videoGenResponse
+	if err := json.Unmarshal(respBody, &createResp); err != nil {
+		return nil, fmt.Errorf("failed to parse create response: %w (body: %s)", err, string(respBody[:min(len(respBody), 200)]))
+	}
+
+	if createResp.Error != nil {
+		return nil, fmt.Errorf("API error: %s", createResp.Error.Message)
+	}
+
+	if createResp.ID == "" {
+		return nil, fmt.Errorf("no video ID in response: %s", string(respBody[:min(len(respBody), 200)]))
+	}
+
+	videoID := createResp.ID
+	log.Printf("Bot: video job created: %s", videoID)
+
+	// Step 2: Poll for completion (up to 5 minutes)
+	pollClient := &http.Client{Timeout: 15 * time.Second}
+	deadline := time.Now().Add(5 * time.Minute)
+
+	for time.Now().Before(deadline) {
+		time.Sleep(5 * time.Second)
+
+		pollReq, err := http.NewRequest("GET", fmt.Sprintf("https://api.openai.com/v1/videos/%s", videoID), nil)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create poll request: %w", err)
+		}
+		pollReq.Header.Set("Authorization", "Bearer "+c.key)
+
+		pollResp, err := pollClient.Do(pollReq)
+		if err != nil {
+			log.Printf("Bot: poll error (will retry): %v", err)
+			continue
+		}
+
+		pollBody, err := io.ReadAll(pollResp.Body)
+		pollResp.Body.Close()
+		if err != nil {
+			continue
+		}
+
+		var status videoGenResponse
+		if err := json.Unmarshal(pollBody, &status); err != nil {
+			continue
+		}
+
+		if status.Error != nil {
+			return nil, fmt.Errorf("video generation failed: %s", status.Error.Message)
+		}
+
+		log.Printf("Bot: video %s status: %s", videoID, status.Status)
+
+		if status.Status == "completed" || status.Status == "succeeded" {
+			break
+		}
+		if status.Status == "failed" || status.Status == "error" {
+			return nil, fmt.Errorf("video generation failed with status: %s", status.Status)
+		}
+	}
+
+	// Step 3: Download the video
+	dlReq, err := http.NewRequest("GET", fmt.Sprintf("https://api.openai.com/v1/videos/%s/content", videoID), nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create download request: %w", err)
+	}
+	dlReq.Header.Set("Authorization", "Bearer "+c.key)
+
+	dlClient := &http.Client{Timeout: 120 * time.Second}
+	dlResp, err := dlClient.Do(dlReq)
+	if err != nil {
+		return nil, fmt.Errorf("failed to download video: %w", err)
+	}
+	defer dlResp.Body.Close()
+
+	if dlResp.StatusCode != http.StatusOK {
+		errBody, _ := io.ReadAll(dlResp.Body)
+		return nil, fmt.Errorf("download failed (status %d): %s", dlResp.StatusCode, string(errBody[:min(len(errBody), 200)]))
+	}
+
+	videoData, err := io.ReadAll(dlResp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read video data: %w", err)
+	}
+
+	log.Printf("Bot: downloaded video %s (%d bytes)", videoID, len(videoData))
+	return videoData, nil
+}
+
+// Bot implements AIBot using OpenAI APIs.
 type Bot struct {
-	userID string
-	key    string
-	model  string
-	server *Server
+	userID   string
+	model    string
+	server   *Server
+	aiClient OpenAIClient
 }
 
 func NewBot(s *Server) (*Bot, error) {
-	// Use the "ai-openai" system user created by EnsureAIUsers
+	return NewBotWithClient(s, &httpOpenAIClient{key: s.config.OpenAIKey})
+}
+
+func NewBotWithClient(s *Server, client OpenAIClient) (*Bot, error) {
 	user, err := s.db.GetUserByID("ai-openai")
 	if err != nil {
 		return nil, fmt.Errorf("failed to find ai-openai user: %w", err)
@@ -35,11 +283,19 @@ func NewBot(s *Server) (*Bot, error) {
 	log.Printf("Bot using AI user: %s (%s)", user.Username, user.ID)
 
 	return &Bot{
-		userID: user.ID,
-		key:    s.config.OpenAIKey,
-		model:  s.config.OpenAIModel,
-		server: s,
+		userID:   user.ID,
+		model:    s.config.OpenAIModel,
+		server:   s,
+		aiClient: client,
 	}, nil
+}
+
+func (b *Bot) UserID() string {
+	return b.userID
+}
+
+func (b *Bot) Model() string {
+	return b.model
 }
 
 // openAI vision-compatible message format
@@ -94,9 +350,9 @@ type imageGenResponse struct {
 
 // Video generation types (Sora API)
 type videoGenResponse struct {
-	ID        string `json:"id"`
-	Status    string `json:"status"`
-	Error     *struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Error  *struct {
 		Message string `json:"message"`
 	} `json:"error,omitempty"`
 }
@@ -130,21 +386,20 @@ func (b *Bot) mediaToDataURI(mediaURL string) string {
 	}
 
 	ext := strings.ToLower(filepath.Ext(filename))
-	mime := "image/jpeg"
+	mimeType := "image/jpeg"
 	switch ext {
 	case ".png":
-		mime = "image/png"
+		mimeType = "image/png"
 	case ".gif":
-		mime = "image/gif"
+		mimeType = "image/gif"
 	case ".webp":
-		mime = "image/webp"
+		mimeType = "image/webp"
 	}
 
-	return fmt.Sprintf("data:%s;base64,%s", mime, base64.StdEncoding.EncodeToString(data))
+	return fmt.Sprintf("data:%s;base64,%s", mimeType, base64.StdEncoding.EncodeToString(data))
 }
 
 // startTyping sends typing indicators every 3 seconds until the returned stop function is called.
-// activity can be "typing", "generating image", or "generating video".
 func (b *Bot) startTyping(roomID string, activity string) func() {
 	send := func() {
 		outMsg := WSMessage{
@@ -264,7 +519,7 @@ Only use [GENERATE_VIDEO] when the user explicitly asks for video generation.`
 	}
 
 	// Call OpenAI chat API
-	reply, err := b.callOpenAI(chatMessages)
+	reply, err := b.aiClient.ChatCompletion(chatMessages, b.model)
 	if err != nil {
 		log.Printf("Bot: OpenAI API error: %v", err)
 		reply = "Sorry, I'm having trouble connecting to my AI backend right now."
@@ -272,7 +527,7 @@ Only use [GENERATE_VIDEO] when the user explicitly asks for video generation.`
 
 	// Check if GPT wants to generate an image
 	if strings.HasPrefix(reply, "[GENERATE_IMAGE]") {
-		stopTyping()                                          // stop generic "typing"
+		stopTyping()                                               // stop generic "typing"
 		stopImgTyping := b.startTyping(roomID, "generating image") // start specific
 		defer stopImgTyping()
 		b.handleImageGeneration(roomID, reply)
@@ -281,7 +536,7 @@ Only use [GENERATE_VIDEO] when the user explicitly asks for video generation.`
 
 	// Check if GPT wants to generate a video
 	if strings.HasPrefix(reply, "[GENERATE_VIDEO]") {
-		stopTyping()                                           // stop generic "typing"
+		stopTyping()                                               // stop generic "typing"
 		stopVidTyping := b.startTyping(roomID, "generating video") // start specific
 		defer stopVidTyping()
 		b.handleVideoGeneration(roomID, reply)
@@ -306,7 +561,7 @@ func (b *Bot) handleImageGeneration(roomID, reply string) {
 	log.Printf("Bot: generating image with prompt: %s", imagePrompt)
 
 	// Call OpenAI image generation API
-	imgData, err := b.generateImage(imagePrompt)
+	imgData, err := b.aiClient.GenerateImage(imagePrompt)
 	if err != nil {
 		log.Printf("Bot: image generation error: %v", err)
 		b.sendTextReply(roomID, "Sorry, I couldn't generate that image: "+err.Error())
@@ -382,74 +637,6 @@ func (b *Bot) sendTextReply(roomID, reply string) {
 	}
 }
 
-func (b *Bot) generateImage(prompt string) ([]byte, error) {
-	reqBody := imageGenRequest{
-		Model:  "gpt-image-1",
-		Prompt: prompt,
-		N:      1,
-		Size:   "1024x1024",
-	}
-
-	jsonData, err := json.Marshal(reqBody)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal request: %w", err)
-	}
-
-	req, err := http.NewRequest("POST", "https://api.openai.com/v1/images/generations", bytes.NewReader(jsonData))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+b.key)
-
-	client := &http.Client{Timeout: 120 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read response: %w", err)
-	}
-
-	var result imageGenResponse
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-
-	if result.Error != nil {
-		return nil, fmt.Errorf("API error: %s", result.Error.Message)
-	}
-
-	if len(result.Data) == 0 {
-		return nil, fmt.Errorf("no image data in response")
-	}
-
-	// Decode base64 image
-	if result.Data[0].B64JSON != "" {
-		imgData, err := base64.StdEncoding.DecodeString(result.Data[0].B64JSON)
-		if err != nil {
-			return nil, fmt.Errorf("failed to decode base64 image: %w", err)
-		}
-		return imgData, nil
-	}
-
-	// Fallback: download from URL
-	if result.Data[0].URL != "" {
-		imgResp, err := http.Get(result.Data[0].URL)
-		if err != nil {
-			return nil, fmt.Errorf("failed to download image: %w", err)
-		}
-		defer imgResp.Body.Close()
-		return io.ReadAll(imgResp.Body)
-	}
-
-	return nil, fmt.Errorf("no image data or URL in response")
-}
-
 func (b *Bot) handleVideoGeneration(roomID, reply string) {
 	lines := strings.SplitN(reply, "\n", 2)
 	videoPrompt := strings.TrimPrefix(lines[0], "[GENERATE_VIDEO]")
@@ -462,7 +649,7 @@ func (b *Bot) handleVideoGeneration(roomID, reply string) {
 
 	log.Printf("Bot: generating video with prompt: %s", videoPrompt)
 
-	videoData, err := b.generateVideo(videoPrompt)
+	videoData, err := b.aiClient.GenerateVideo(videoPrompt)
 	if err != nil {
 		log.Printf("Bot: video generation error: %v", err)
 		b.sendTextReply(roomID, "Sorry, I couldn't generate that video: "+err.Error())
@@ -510,175 +697,4 @@ func (b *Bot) handleVideoGeneration(roomID, reply string) {
 	}
 
 	log.Printf("Bot: sent generated video %s to room %s", filename, roomID)
-}
-
-func (b *Bot) generateVideo(prompt string) ([]byte, error) {
-	// Step 1: Create video generation job via multipart/form-data
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	writer.WriteField("model", "sora-2")
-	writer.WriteField("prompt", prompt)
-	writer.WriteField("seconds", "4")
-	writer.WriteField("size", "1280x720")
-	writer.Close()
-
-	req, err := http.NewRequest("POST", "https://api.openai.com/v1/videos", body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.Header.Set("Authorization", "Bearer "+b.key)
-
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read response: %w", err)
-	}
-
-	// Check content type - if it's not JSON, the API returned an error page
-	ct := resp.Header.Get("Content-Type")
-	mediaType, _, _ := mime.ParseMediaType(ct)
-	if mediaType != "application/json" {
-		return nil, fmt.Errorf("unexpected response (status %d): %s", resp.StatusCode, string(respBody[:min(len(respBody), 200)]))
-	}
-
-	var createResp videoGenResponse
-	if err := json.Unmarshal(respBody, &createResp); err != nil {
-		return nil, fmt.Errorf("failed to parse create response: %w (body: %s)", err, string(respBody[:min(len(respBody), 200)]))
-	}
-
-	if createResp.Error != nil {
-		return nil, fmt.Errorf("API error: %s", createResp.Error.Message)
-	}
-
-	if createResp.ID == "" {
-		return nil, fmt.Errorf("no video ID in response: %s", string(respBody[:min(len(respBody), 200)]))
-	}
-
-	videoID := createResp.ID
-	log.Printf("Bot: video job created: %s", videoID)
-
-	// Step 2: Poll for completion (up to 5 minutes)
-	pollClient := &http.Client{Timeout: 15 * time.Second}
-	deadline := time.Now().Add(5 * time.Minute)
-
-	for time.Now().Before(deadline) {
-		time.Sleep(5 * time.Second)
-
-		pollReq, err := http.NewRequest("GET", fmt.Sprintf("https://api.openai.com/v1/videos/%s", videoID), nil)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create poll request: %w", err)
-		}
-		pollReq.Header.Set("Authorization", "Bearer "+b.key)
-
-		pollResp, err := pollClient.Do(pollReq)
-		if err != nil {
-			log.Printf("Bot: poll error (will retry): %v", err)
-			continue
-		}
-
-		pollBody, err := io.ReadAll(pollResp.Body)
-		pollResp.Body.Close()
-		if err != nil {
-			continue
-		}
-
-		var status videoGenResponse
-		if err := json.Unmarshal(pollBody, &status); err != nil {
-			continue
-		}
-
-		if status.Error != nil {
-			return nil, fmt.Errorf("video generation failed: %s", status.Error.Message)
-		}
-
-		log.Printf("Bot: video %s status: %s", videoID, status.Status)
-
-		if status.Status == "completed" || status.Status == "succeeded" {
-			break
-		}
-		if status.Status == "failed" || status.Status == "error" {
-			return nil, fmt.Errorf("video generation failed with status: %s", status.Status)
-		}
-	}
-
-	// Step 3: Download the video
-	dlReq, err := http.NewRequest("GET", fmt.Sprintf("https://api.openai.com/v1/videos/%s/content", videoID), nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create download request: %w", err)
-	}
-	dlReq.Header.Set("Authorization", "Bearer "+b.key)
-
-	dlClient := &http.Client{Timeout: 120 * time.Second}
-	dlResp, err := dlClient.Do(dlReq)
-	if err != nil {
-		return nil, fmt.Errorf("failed to download video: %w", err)
-	}
-	defer dlResp.Body.Close()
-
-	if dlResp.StatusCode != http.StatusOK {
-		errBody, _ := io.ReadAll(dlResp.Body)
-		return nil, fmt.Errorf("download failed (status %d): %s", dlResp.StatusCode, string(errBody[:min(len(errBody), 200)]))
-	}
-
-	videoData, err := io.ReadAll(dlResp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read video data: %w", err)
-	}
-
-	log.Printf("Bot: downloaded video %s (%d bytes)", videoID, len(videoData))
-	return videoData, nil
-}
-
-func (b *Bot) callOpenAI(messages []openAIChatMessage) (string, error) {
-	reqBody := openAIRequest{
-		Model:    b.model,
-		Messages: messages,
-	}
-
-	jsonData, err := json.Marshal(reqBody)
-	if err != nil {
-		return "", fmt.Errorf("failed to marshal request: %w", err)
-	}
-
-	req, err := http.NewRequest("POST", "https://api.openai.com/v1/chat/completions", bytes.NewReader(jsonData))
-	if err != nil {
-		return "", fmt.Errorf("failed to create request: %w", err)
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+b.key)
-
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("failed to read response: %w", err)
-	}
-
-	var result openAIResponse
-	if err := json.Unmarshal(body, &result); err != nil {
-		return "", fmt.Errorf("failed to parse response: %w", err)
-	}
-
-	if result.Error != nil {
-		return "", fmt.Errorf("API error: %s", result.Error.Message)
-	}
-
-	if len(result.Choices) == 0 {
-		return "", fmt.Errorf("no choices in response")
-	}
-
-	return result.Choices[0].Message.Content, nil
 }

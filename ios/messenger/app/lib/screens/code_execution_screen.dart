@@ -38,7 +38,7 @@ class _CodeExecutionScreenState extends State<CodeExecutionScreen> {
     });
 
     try {
-      final api = context.read<ApiService>();
+      final api = context.read<IApiService>();
       final result = await api.executeCode(widget.code, widget.language);
       if (mounted) {
         setState(() {

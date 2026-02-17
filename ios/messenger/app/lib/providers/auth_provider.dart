@@ -4,8 +4,8 @@ import '../services/api_service.dart';
 import '../services/auth_service.dart';
 
 class AuthProvider extends ChangeNotifier {
-  final ApiService apiService;
-  final AuthService authService;
+  final IApiService apiService;
+  final IAuthService authService;
 
   User? _currentUser;
   String? _token;

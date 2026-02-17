@@ -1,10 +1,15 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'services/api_service.dart';
 import 'services/auth_service.dart';
 import 'services/websocket_service.dart';
+import 'services/llm_service.dart';
+import 'services/web_search_service.dart';
 import 'providers/auth_provider.dart';
 import 'providers/chat_provider.dart';
+import 'providers/room_provider.dart';
+import 'providers/ai_chat_provider.dart';
 import 'providers/presence_provider.dart';
 import 'providers/settings_provider.dart';
 import 'screens/login_screen.dart';
@@ -15,11 +20,32 @@ import 'screens/profile_screen.dart';
 import 'screens/new_chat_screen.dart';
 import 'screens/settings_screen.dart';
 
+String? _startupError;
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final settingsProvider = SettingsProvider();
-  await settingsProvider.load();
-  runApp(MessengerApp(settingsProvider: settingsProvider));
+
+  FlutterError.onError = (details) {
+    _startupError = details.exception.toString();
+    FlutterError.presentError(details);
+  };
+
+  try {
+    final settingsProvider = SettingsProvider();
+    await settingsProvider.load();
+    runApp(MessengerApp(settingsProvider: settingsProvider));
+  } catch (e, stack) {
+    runApp(MaterialApp(
+      home: Scaffold(
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Text('STARTUP ERROR:\n$e\n\n$stack', style: const TextStyle(color: Colors.red, fontSize: 12)),
+          ),
+        ),
+      ),
+    ));
+  }
 }
 
 class MessengerApp extends StatelessWidget {
@@ -32,12 +58,21 @@ class MessengerApp extends StatelessWidget {
     final apiService = ApiService();
     final authService = AuthService();
     final wsService = WebSocketService();
+    final llmService = LlmService();
+    final webSearchService = WebSearchService();
+
+    final roomProvider = RoomProvider(apiService: apiService);
+    final aiChatProvider = AiChatProvider(
+      apiService: apiService,
+      llmService: llmService,
+      webSearchService: webSearchService,
+    );
 
     return MultiProvider(
       providers: [
-        Provider<ApiService>.value(value: apiService),
-        Provider<AuthService>.value(value: authService),
-        ChangeNotifierProvider<WebSocketService>.value(value: wsService),
+        Provider<IApiService>.value(value: apiService),
+        Provider<IAuthService>.value(value: authService),
+        ChangeNotifierProvider<IWebSocketService>.value(value: wsService),
         ChangeNotifierProvider(
           create: (_) => AuthProvider(
             apiService: apiService,
@@ -45,10 +80,14 @@ class MessengerApp extends StatelessWidget {
           ),
         ),
         ChangeNotifierProvider.value(value: settingsProvider),
+        ChangeNotifierProvider.value(value: roomProvider),
+        ChangeNotifierProvider.value(value: aiChatProvider),
         ChangeNotifierProxyProvider<SettingsProvider, ChatProvider>(
           create: (_) => ChatProvider(
             apiService: apiService,
             wsService: wsService,
+            roomProvider: roomProvider,
+            aiChatProvider: aiChatProvider,
           ),
           update: (_, settings, chat) {
             chat!.updateSettings(settings);
@@ -127,6 +166,7 @@ class _AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<_AuthGate> {
   bool _initialized = false;
+  String? _error;
 
   @override
   void initState() {
@@ -135,12 +175,27 @@ class _AuthGateState extends State<_AuthGate> {
   }
 
   Future<void> _checkAuth() async {
-    await context.read<AuthProvider>().tryAutoLogin();
-    setState(() => _initialized = true);
+    try {
+      await context.read<AuthProvider>().tryAutoLogin();
+      setState(() => _initialized = true);
+    } catch (e) {
+      setState(() => _error = e.toString());
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_error != null) {
+      return Scaffold(
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Text('AUTH ERROR:\n$_error', style: const TextStyle(color: Colors.red, fontSize: 12)),
+          ),
+        ),
+      );
+    }
+
     if (!_initialized) {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator()),

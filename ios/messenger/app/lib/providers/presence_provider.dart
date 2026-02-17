@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/websocket_service.dart';
 
 class PresenceProvider extends ChangeNotifier {
-  final WebSocketService wsService;
+  final IWebSocketService wsService;
 
   final Map<String, bool> _onlineUsers = {};
   final Map<String, Map<String, DateTime>> _typingUsers = {}; // roomId -> {userId: timestamp}

@@ -26,7 +26,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
       final auth = context.read<AuthProvider>();
       final chat = context.read<ChatProvider>();
       final presence = context.read<PresenceProvider>();
-      final ws = context.read<WebSocketService>();
+      final ws = context.read<IWebSocketService>();
 
       if (auth.token != null) {
         ws.connect(auth.token!);
@@ -52,7 +52,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
           children: [
             const Text('Messages'),
             const SizedBox(width: 8),
-            Consumer<WebSocketService>(
+            Consumer<IWebSocketService>(
               builder: (context, ws, _) {
                 final Color color;
                 final String tooltip;

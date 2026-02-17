@@ -566,33 +566,35 @@ class _MessageBubble extends StatelessWidget {
                 ),
               ),
             if (content.isNotEmpty)
-              GptMarkdown(
-                content,
-                style: TextStyle(
-                  color: isMe ? Colors.white : (isDark ? Colors.white : Colors.black87),
-                  fontSize: 15,
+              SelectionArea(
+                child: GptMarkdown(
+                  content,
+                  style: TextStyle(
+                    color: isMe ? Colors.white : (isDark ? Colors.white : Colors.black87),
+                    fontSize: 15,
+                  ),
+                  useDollarSignsForLatex: true,
+                  codeBuilder: (context, name, code, closed) {
+                    final lang = name.trim().toLowerCase();
+                    final isHtml = lang == 'html' && closed;
+                    final isPython =
+                        ArtifactExtractor.isPython(lang) && closed;
+                    final isCSharp = (lang == 'csharp' ||
+                            lang == 'cs' ||
+                            lang == 'c#') &&
+                        closed;
+                    final highlightLang =
+                        lang.isNotEmpty ? lang : 'plaintext';
+                    return _CodeBlockWidget(
+                      code: code,
+                      language: lang,
+                      highlightLang: highlightLang,
+                      isHtml: isHtml,
+                      isPython: isPython,
+                      isCSharp: isCSharp,
+                    );
+                  },
                 ),
-                useDollarSignsForLatex: true,
-                codeBuilder: (context, name, code, closed) {
-                  final lang = name.trim().toLowerCase();
-                  final isHtml = lang == 'html' && closed;
-                  final isPython =
-                      ArtifactExtractor.isPython(lang) && closed;
-                  final isCSharp = (lang == 'csharp' ||
-                          lang == 'cs' ||
-                          lang == 'c#') &&
-                      closed;
-                  final highlightLang =
-                      lang.isNotEmpty ? lang : 'plaintext';
-                  return _CodeBlockWidget(
-                    code: code,
-                    language: lang,
-                    highlightLang: highlightLang,
-                    isHtml: isHtml,
-                    isPython: isPython,
-                    isCSharp: isCSharp,
-                  );
-                },
               ),
             const SizedBox(height: 2),
             Text(

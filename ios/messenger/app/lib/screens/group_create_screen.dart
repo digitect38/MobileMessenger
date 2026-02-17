@@ -34,7 +34,7 @@ class _GroupCreateScreenState extends State<GroupCreateScreen> {
 
     setState(() => _isSearching = true);
     try {
-      final results = await context.read<ApiService>().searchUsers(query);
+      final results = await context.read<IApiService>().searchUsers(query);
       setState(() {
         _searchResults = results
             .where(
