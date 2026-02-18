@@ -135,7 +135,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 final isAi = LlmConfig.isAiRoom(room.id);
 
                 String subtitle = isAi
-                    ? 'AI Assistant'
+                    ? (room.id == LlmConfig.agentRoomId(LlmProvider.openai) && roomProvider.serverChatGPTEnabled
+                        ? 'AI Assistant · Server API'
+                        : 'AI Assistant')
                     : room.isGroup
                         ? '${room.members.length} members'
                         : 'Tap to chat';

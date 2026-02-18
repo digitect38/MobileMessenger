@@ -17,6 +17,7 @@ import '../models/message.dart';
 import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/presence_provider.dart';
+import '../providers/room_provider.dart';
 import '../providers/settings_provider.dart';
 import '../utils/artifact_extractor.dart';
 import 'artifact_preview_screen.dart';
@@ -207,6 +208,10 @@ class _ChatScreenState extends State<ChatScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(widget.roomName),
+            if (LlmConfig.isAiRoom(widget.roomId) &&
+                widget.roomId == LlmConfig.agentRoomId(LlmProvider.openai) &&
+                context.watch<RoomProvider>().serverChatGPTEnabled)
+              const Text('Server API', style: TextStyle(fontSize: 12, color: Colors.white70)),
             if (!LlmConfig.isAiRoom(widget.roomId))
               Consumer<PresenceProvider>(
                 builder: (context, presence, _) {
