@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/chat_room.dart';
 import '../models/llm_config.dart';
@@ -31,7 +32,7 @@ class RoomProvider extends ChangeNotifier {
   void updateSettings(SettingsProvider settings) {
     _settingsProvider = settings;
     _invalidateCache();
-    notifyListeners();
+    scheduleMicrotask(notifyListeners);
   }
 
   List<ChatRoom> _buildAiRooms() {
