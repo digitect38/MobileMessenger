@@ -301,7 +301,8 @@ class SettingsProvider extends ChangeNotifier {
   TextTheme buildTextTheme() {
     final family = resolvedFontFamily;
     final isDark = theme.brightness == Brightness.dark;
-    final color = isDark ? Colors.white : null;
+    // Always use explicit colors for readability
+    final color = isDark ? Colors.white : Colors.black87;
     return TextTheme(
       bodyLarge: TextStyle(fontSize: _fontSize + 1, fontFamily: family, color: color),
       bodyMedium: TextStyle(fontSize: _fontSize, fontFamily: family, color: color),
